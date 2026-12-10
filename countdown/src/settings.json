@@ -1,0 +1,14 @@
+[
+  { "title": "事件设置", "settings": {
+    "eventName": { "type": "string", "label": "事件名称", "default": "倒计时", "description": "每个实例独立保存；最多 80 字，长名称自动省略。", "pattern": "^.{0,80}$", "patternMessage": "请输入不超过 80 字的单行名称" },
+    "targetDate": { "type": "string", "label": "目标日期", "default": "", "description": "YYYY-MM-DD，例如 2027-06-26（仅为格式示例）。留空时提示设置日期。", "pattern": "^$|^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "patternMessage": "日期格式应为 YYYY-MM-DD" },
+    "targetTime": { "type": "string", "label": "目标时间（可选）", "default": "", "description": "本地时间 HH:mm；留空按自然日计数，当天显示“今天”。填写后到时显示“已结束”，每分钟更新。", "pattern": "^$|^([01][0-9]|2[0-3]):[0-5][0-9]$", "patternMessage": "请输入 00:00–23:59，或留空" }
+  } },
+  { "title": "显示设置", "settings": {
+    "showTargetDate": { "type": "boolean", "label": "显示目标日期", "default": true, "description": "小尺寸优先显示事件和倒计时，自动省略目标日期。" },
+    "showDays": { "type": "boolean", "label": "显示剩余天数", "default": true, "description": "关闭时隐藏数字与精确剩余时间；“今天”“已结束”等状态保留。" }
+  } },
+  { "title": "视觉设置", "settings": {
+    "theme": { "type": "string", "label": "主题", "default": "auto", "options": [ { "value": "auto", "label": "自动 · 跟随 Windows" }, { "value": "light", "label": "浅色" }, { "value": "dark", "label": "深色" } ] }
+  } }
+]

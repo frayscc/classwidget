@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
+    "jsx": "preserve", "jsxImportSource": "@vitrine/sdk",
+    "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true
+  },
+  "include": ["src", "shared", "countdown/src", "schedule/src", "schedule/editor/*.ts"]
+}

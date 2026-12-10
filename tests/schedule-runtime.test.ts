@@ -1,0 +1,33 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { hostInstance } from "./host-harness.ts";
+import { sampleData } from "../schedule/src/defaults.ts";
+const bundle = readFileSync(new URL("../schedule/dist/widgets/schedule/index.js", import.meta.url), "utf8");
+const settings = { currentWeek: 15, firstWeekStart: "2026-08-31" };
+test("实际 bundle：课程状态、周一切换、独立周次校准与配置热更新", async () => {
+  const a = await hostInstance(bundle, settings, { width: 280, height: 136 }, { time: new Date(2026, 11, 7, 8).getTime() });
+  assert.match(a.text(), /第15周 · 单周 · 模拟语文/); assert.match(a.text(), /距下课 20分钟/);
+  await a.tick(new Date(2026, 11, 7, 8, 20).getTime()); assert.match(a.text(), /数学/); assert.match(a.text(), /课间/);
+  await a.tick(new Date(2026, 11, 14, 8).getTime()); assert.match(a.text(), /第16周 · 双周 · 模拟英语/);
+  await a.event("settings", { currentWeek: 17 }); assert.match(a.text(), /第17周 · 单周 · 模拟语文/);
+  const restarted = await hostInstance(bundle, { currentWeek: 17 }, { width: 280, height: 136 }, { storage: a.storage, time: new Date(2026, 11, 21, 8).getTime() });
+  assert.match(restarted.text(), /第18周 · 双周 · 模拟英语/);
+  const data = structuredClone(sampleData); data.exceptions.push({ date: "2026-12-14", holiday: true });
+  await a.event("settings", { ...settings, dataJson: JSON.stringify(data), theme: "dark" });
+  assert.match(a.text(), /今日休息/); assert.equal(a.background(), "#242D29");
+  await a.event("settings", { ...settings, dataJson: "bad" }); assert.match(a.text(), /配置无效/);
+  assert.deepEqual(a.errors, []); assert.deepEqual(restarted.errors, []); assert.equal(a.timers.size, 1);
+});
+test("首个锚点持久化；隔离实例；小尺寸展示下一节，大尺寸展示列表", async () => {
+  const a = await hostInstance(bundle, {}, { width: 136, height: 136 }, { time: new Date(2026, 11, 7, 8).getTime() });
+  assert.match(a.text(), /下一节课 · 模拟数学/); assert.ok(a.storage["schedule.week-anchor.v1"]);
+  const b = await hostInstance(bundle, { currentWeek: 16 }, { width: 280, height: 424 }, { time: new Date(2026, 11, 7, 8).getTime() });
+  assert.match(b.text(), /第16周 · 双周 · 模拟英语/); assert.match(b.text(), /化学/);
+  await a.event("resize", { width: 280, height: 424 }); assert.match(a.text(), /第15周 · 单周 · 模拟语文/); assert.match(a.text(), /物理/);
+  await a.tick(new Date(2026, 11, 7, 16).getTime()); assert.match(a.text(), /今日课程已结束/);
+  const count = a.batches(); await a.tick(new Date(2026, 11, 7, 16, 1).getTime()); assert.equal(a.batches(), count);
+  assert.deepEqual(a.errors, []); assert.deepEqual(b.errors, []);
+  const recovered = await hostInstance(bundle, {}, { width: 280, height: 136 }, { storage: { "schedule.week-anchor.v1": "null" } });
+  assert.deepEqual(recovered.errors, []); assert.match(recovered.text(), /第15周/);
+});

@@ -1,0 +1,14 @@
+node_modules/
+references/
+dist/
+countdown/dist/
+schedule/dist/
+*.vitrine
+*.zip
+docs/phase02/layout-before-placement.json
+.env
+.env.*
+!.env.example
+*.log
+Thumbs.db
+.DS_Store

@@ -1,0 +1,11 @@
+{
+  "id": "dev.classwidget.schedule", "name": "ClassWidget Schedule", "version": "0.1.1",
+  "author": "ClassWidget", "description": "本地单双周课程表，支持调休与临时调课", "minEngine": "2.0.0",
+  "widgets": [{
+    "id": "schedule", "name": "课程表", "description": "今日课程、上课状态与下一节。首次显示模拟课表。",
+    "entry": "src/index.tsx", "settings": "src/settings.json",
+    "preview": "assets/preview.png",
+    "size": { "default": [4, 6], "min": [2, 2], "max": [6, 8] },
+    "variants": [[2, 2], [4, 2], [4, 6]], "interactive": true, "permissions": []
+  }]
+}

@@ -1,0 +1,14 @@
+[
+ { "title": "教学周（本组件独立设置）", "settings": {
+   "currentWeek": { "type": "number", "label": "校准本周教学周", "default": 15, "min": 1, "max": 99, "step": 1, "description": "未填首周日期时，用此值校准本周，之后每周一递增。重新修改此值会重新校准。" },
+   "firstWeekStart": { "type": "string", "label": "第一周开始日期", "default": "", "description": "YYYY-MM-DD，必须为周一。填写后优先按此日期推算周次；留空使用上方校准值。", "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "patternMessage": "请输入 YYYY-MM-DD 或留空" },
+   "lastWeek": { "type": "number", "label": "最后一周是第几周", "default": 21, "min": 1, "max": 99, "step": 1 },
+   "lastWeekEnd": { "type": "string", "label": "最后一周结束日期", "default": "", "description": "YYYY-MM-DD，须落在最后一周内；留空为该周周日。", "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "patternMessage": "请输入 YYYY-MM-DD 或留空" }
+ } },
+ { "title": "本地课表", "settings": {
+   "dataJson": { "type": "string", "label": "导入课表 JSON", "default": "", "description": "用随包提供的离线课程表编辑器维护后，粘贴导出的 JSON。留空显示模拟课表。" }
+ } },
+ { "title": "视觉设置", "settings": {
+   "theme": { "type": "string", "label": "主题", "default": "auto", "options": [{ "value": "auto", "label": "自动 · 跟随 Windows" }, { "value": "light", "label": "浅色" }, { "value": "dark", "label": "深色" }] }
+ } }
+]

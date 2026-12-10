@@ -1,0 +1,25 @@
+{
+  "name": "classwidget-school-calendar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "vitrine-widget build && vitrine-widget build countdown && vitrine-widget build schedule",
+    "build:schedule": "vitrine-widget build schedule",
+    "build:countdown": "vitrine-widget build countdown",
+    "pack": "vitrine-widget pack && vitrine-widget pack countdown && node scripts/pack-schedule.mjs",
+    "pack:schedule": "node scripts/pack-schedule.mjs",
+    "build:editor": "node scripts/build-schedule-editor.mjs",
+    "pack:countdown": "vitrine-widget pack countdown",
+    "dev": "vitrine-widget dev",
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@vitrine/sdk": "github:vitrine-org/sdk#d93af38cfd8e864e497db225b88465da594c3b8a",
+    "solid-js": "1.9.18"
+  },
+  "devDependencies": { "typescript": "~5.9.3" },
+  "engines": { "node": ">=22.18" }
+}

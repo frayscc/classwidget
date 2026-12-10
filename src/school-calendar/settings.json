@@ -1,0 +1,17 @@
+[
+  { "title": "基础设置", "settings": {
+    "currentWeek": { "type": "number", "label": "当前教学周", "default": 15, "min": 1, "max": 99, "step": 1, "description": "手动设置，不随自然周自动递增；请勿超过学期总周数。" },
+    "totalWeeks": { "type": "number", "label": "学期总周数", "default": 21, "min": 1, "max": 99, "step": 1 },
+    "showWeekday": { "type": "boolean", "label": "显示星期", "default": true },
+    "showWeek": { "type": "boolean", "label": "显示教学周", "default": true },
+    "showProgress": { "type": "boolean", "label": "显示进度环", "default": true, "description": "小尺寸优先显示文字，自动省略圆环。表示教学周数进度。" }
+  } },
+  { "title": "日期设置", "settings": {
+    "dateFormat": { "type": "string", "label": "日期格式", "default": "zh", "options": [ { "value": "zh", "label": "中文 · 12月10日" }, { "value": "en", "label": "英文 · Dec 10" } ] },
+    "showYear": { "type": "boolean", "label": "显示年份", "default": false }
+  } },
+  { "title": "视觉设置", "settings": {
+    "theme": { "type": "string", "label": "主题", "default": "auto", "options": [ { "value": "auto", "label": "自动 · 跟随 Windows" }, { "value": "light", "label": "浅色" }, { "value": "dark", "label": "深色" } ] },
+    "layout": { "type": "string", "label": "布局", "default": "auto", "options": [ { "value": "auto", "label": "自适应 · 横向优先" }, { "value": "vertical", "label": "纵向" }, { "value": "focus", "label": "教学周居中" } ] }
+  } }
+]
