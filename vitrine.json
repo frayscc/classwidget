@@ -1,19 +1,51 @@
 {
   "id": "dev.classwidget.school-calendar",
   "name": "ClassWidget School Calendar",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "author": "ClassWidget",
   "description": "简洁的教学周历与学期周数进度",
   "minEngine": "2.0.0",
-  "widgets": [{
-    "id": "school-calendar",
-    "name": "教学周历",
-    "description": "今天、教学周与学期进度。教学周由教师手动设置。",
-    "entry": "src/school-calendar/index.tsx",
-    "settings": "src/school-calendar/settings.json",
-    "preview": "assets/preview.png",
-    "size": { "default": [4, 2], "min": [2, 2], "max": [6, 4] },
-    "variants": [[2, 2], [4, 2], [2, 3]],
-    "permissions": []
-  }]
+  "widgets": [
+    {
+      "id": "school-calendar",
+      "name": "教学周历",
+      "description": "今天、教学周与学期进度。教学周由教师手动设置。",
+      "entry": "src/school-calendar/index.tsx",
+      "settings": "src/school-calendar/settings.json",
+      "preview": "assets/preview.png",
+      "size": {
+        "default": [
+          4,
+          2
+        ],
+        "min": [
+          2,
+          2
+        ],
+        "max": [
+          4,
+          4
+        ]
+      },
+      "variants": [
+        [
+          2,
+          2
+        ],
+        [
+          4,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          4,
+          4
+        ]
+      ],
+      "permissions": []
+    }
+  ]
 }

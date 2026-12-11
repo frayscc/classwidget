@@ -12,3 +12,6 @@ docs/phase02/layout-before-placement.json
 *.log
 Thumbs.db
 .DS_Store
+
+# Local desktop backup (never commit personal layout).
+docs/phase04/layout-before.json

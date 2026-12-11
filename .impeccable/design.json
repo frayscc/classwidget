@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T08:35:00+08:00",
+  "title": "Design System: ClassWidget Classroom First",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "glass-light",
+        "value": "0 2px 6px rgba(18,32,25,0.12)",
+        "purpose": "Native card edge only"
+      },
+      {
+        "name": "glass-dark",
+        "value": "0 2px 6px rgba(0,0,0,0.22)",
+        "purpose": "Native card edge only"
+      }
+    ],
+    "motion": [
+      {
+        "name": "progress",
+        "value": "320ms ease-out",
+        "purpose": "Meaningful ring and lesson progress updates only"
+      }
+    ]
+  },
+  "narrative": {
+    "northStar": "Apple Widgets × Vitrine Vega × Classroom Digital Signage",
+    "rules": [
+      "Apple semantic roles replace global sage",
+      "Classroom First: displayed text at least20DIP",
+      "Reuse shared tokens; reduce secondary information before shrinking",
+      "On-screen and classroom distance acceptance are separate from offscreen renders"
+    ]
+  }
+}

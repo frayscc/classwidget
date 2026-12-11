@@ -1,0 +1,9 @@
+# ClassWidget
+
+教师在 Windows 教室桌面长期查看的离线教学组件。原版 Vitrine 2.0.4 / 官方 SDK、TypeScript TSX、Solid 原生节点；不是浏览器页面。
+
+现有三个独立包：School Calendar（手动教学周）、Countdown（自然日和可选时间）、Schedule（独立自动教学周、单双周、日期调休和局部调课）。业务模型、设置键、实例存储和用户课表须兼容。
+
+Phase 04 用户授权统一视觉重构，明确要求 Apple Widgets / Vega 气质、柔和半透明、克制阴影、清晰层级、远距离可读。不修改宿主核心、不新增组件、后台或 ClassJournal。新规范见 DESIGN.md；旧验收截图仅作历史依据。本阶段完成后等待人工验收。
+
+Phase04.1 用户明确改为Apple多彩语义配色、Classroom First，废弃全局鼠尾草绿。以1920×1080为初始参考，优先满足教室后排观看；仅视觉、材质与信息层级调整，不新增业务功能。

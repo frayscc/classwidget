@@ -82,7 +82,7 @@ $("loadText").addEventListener("click", () => {
   const result = parseData(($("output") as HTMLTextAreaElement).value); if (result.error) return message(result.error, true);
   data = structuredClone(result.data); selectedDate = ""; renderLessons(); renderRule(); message("已载入粘贴的配置。");
 });
-document.documentElement.style.setProperty("--bg", palettes.light.bg);
+document.documentElement.style.setProperty("--bg", palettes.light.solid);
 document.documentElement.style.setProperty("--text", palettes.light.text);
 document.documentElement.style.setProperty("--accent", palettes.light.accent);
 document.body.style.fontFamily = `"${tokens.fontFamily}", sans-serif`;

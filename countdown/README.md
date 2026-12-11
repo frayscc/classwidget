@@ -14,14 +14,14 @@ npm test
 npm run pack:countdown
 ```
 
-得到 `countdown/countdown-0.1.0.vitrine`。依赖复用根目录的 SDK / Solid / TypeScript，不需要第二次安装依赖。共享 `shared/` 模块由官方 CLI 编译进包内，安装后不依赖源码目录或 School Calendar 包。
+得到 `countdown/countdown-0.2.2.vitrine`。依赖复用根目录的 SDK / Solid / TypeScript，不需要第二次安装依赖。共享 `shared/` 模块由官方 CLI 编译进包内，安装后不依赖源码目录或 School Calendar 包。
 
 ## 安装与使用
 
 双击 `.vitrine` 文件安装，或在工程根目录：
 
 ```powershell
-& "$env:LOCALAPPDATA/Programs/Vitrine/vitrine.exe" install .\countdown\countdown-0.1.0.vitrine
+& "$env:LOCALAPPDATA/Programs/Vitrine/vitrine.exe" install .\countdown\countdown-0.2.2.vitrine
 & "$env:LOCALAPPDATA/Programs/Vitrine/vitrine.exe" --panel --page add
 ```
 
@@ -51,3 +51,7 @@ npm run pack:countdown
 统一设计规范：工程根目录 `shared/DESIGN.md`，入口 `DESIGN.md`。Countdown 没有新调色板、字体、玻璃或阴影。数字采用同字体的 44 / 60 DIP 展示角色；小卡 / 中卡 / 大卡重新组织层级，无无意义进度装饰。
 
 实际运行截图和验收记录在工程根目录 `docs/phase02/`。截图中的「示例」事件来自渲染参数 / 验收实例，不是默认真实事件。原生预览可通过 `./scripts/render-countdown.ps1` 重现。
+
+## 0.2.2 圆环与强调色
+
+默认4×2：事件与天数在左，同强调色圆环在右，圆环中心留空。可在原生设置选择强调色、显示进度环，并填写“圆环起始日期”。圆环表示起点到目标时刻的剩余时间比例；起点空白只显示中性轨道，不自动捏造比例。起点无效仅影响圆环，不改变原倒计时计算。隐藏天数时也隐藏圆环，隐藏圆环时不显示它的专属警告。

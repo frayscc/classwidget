@@ -45,6 +45,7 @@ export async function hostInstance(bundle: string, settings = {}, size = { width
     walk(0); return result;
   };
   return {
+    styles: () => visible().map(n => n.props?.style).filter(Boolean),
     text: () => visible().map(n => n.text ?? '').join(''),
     circles: () => visible().filter(n => n.tag === 'circle'),
     background: () => visible().find(n => n.props?.style?.background)?.props.style.background,

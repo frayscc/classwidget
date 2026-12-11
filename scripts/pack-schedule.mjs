@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { zipSync, unzipSync } from "fflate";
-execFileSync(process.execPath, ["scripts/build-schedule-editor.mjs"], { stdio: "inherit" });
 execFileSync(process.execPath, ["node_modules/@vitrine/sdk/bin/vitrine-widget.js", "pack", "schedule"], { stdio: "inherit" });
 const manifest = JSON.parse(readFileSync("schedule/vitrine.json", "utf8"));
 const path = `schedule/schedule-${manifest.version}.vitrine`;
 const files = unzipSync(readFileSync(path));
-files["Schedule-Editor.html"] = readFileSync("schedule/Schedule-Editor.html");
+files["AI-Schedule-Prompt.txt"] = readFileSync("schedule/AI-Schedule-Prompt.txt");
 writeFileSync(path, zipSync(files, { level: 9 }));
-writeFileSync("schedule/dist/Schedule-Editor.html", files["Schedule-Editor.html"]);
-console.log("Included offline editor in the official SDK package");
+writeFileSync("schedule/dist/AI-Schedule-Prompt.txt", files["AI-Schedule-Prompt.txt"]);
+console.log("Included AI prompt; configuration uses the native JSON setting");

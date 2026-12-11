@@ -1,14 +1,154 @@
 [
- { "title": "教学周（本组件独立设置）", "settings": {
-   "currentWeek": { "type": "number", "label": "校准本周教学周", "default": 15, "min": 1, "max": 99, "step": 1, "description": "未填首周日期时，用此值校准本周，之后每周一递增。重新修改此值会重新校准。" },
-   "firstWeekStart": { "type": "string", "label": "第一周开始日期", "default": "", "description": "YYYY-MM-DD，必须为周一。填写后优先按此日期推算周次；留空使用上方校准值。", "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "patternMessage": "请输入 YYYY-MM-DD 或留空" },
-   "lastWeek": { "type": "number", "label": "最后一周是第几周", "default": 21, "min": 1, "max": 99, "step": 1 },
-   "lastWeekEnd": { "type": "string", "label": "最后一周结束日期", "default": "", "description": "YYYY-MM-DD，须落在最后一周内；留空为该周周日。", "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "patternMessage": "请输入 YYYY-MM-DD 或留空" }
- } },
- { "title": "本地课表", "settings": {
-   "dataJson": { "type": "string", "label": "导入课表 JSON", "default": "", "description": "用随包提供的离线课程表编辑器维护后，粘贴导出的 JSON。留空显示模拟课表。" }
- } },
- { "title": "视觉设置", "settings": {
-   "theme": { "type": "string", "label": "主题", "default": "auto", "options": [{ "value": "auto", "label": "自动 · 跟随 Windows" }, { "value": "light", "label": "浅色" }, { "value": "dark", "label": "深色" }] }
- } }
+  {
+    "title": "教学周（本组件独立设置）",
+    "settings": {
+      "currentWeek": {
+        "type": "number",
+        "label": "校准本周教学周",
+        "default": 15,
+        "min": 1,
+        "max": 99,
+        "step": 1,
+        "description": "未填首周日期时，用此值校准本周，之后每周一递增。重新修改此值会重新校准。"
+      },
+      "firstWeekStart": {
+        "type": "string",
+        "label": "第一周开始日期",
+        "default": "",
+        "description": "YYYY-MM-DD，必须为周一。填写后优先按此日期推算周次；留空使用上方校准值。",
+        "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "patternMessage": "请输入 YYYY-MM-DD 或留空"
+      },
+      "lastWeek": {
+        "type": "number",
+        "label": "最后一周是第几周",
+        "default": 21,
+        "min": 1,
+        "max": 99,
+        "step": 1
+      },
+      "lastWeekEnd": {
+        "type": "string",
+        "label": "最后一周结束日期",
+        "default": "",
+        "description": "YYYY-MM-DD，须落在最后一周内；留空为该周周日。",
+        "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "patternMessage": "请输入 YYYY-MM-DD 或留空"
+      }
+    }
+  },
+  {
+    "title": "本地课表",
+    "settings": {
+      "dataJson": {
+        "type": "string",
+        "label": "导入课表 JSON",
+        "default": "",
+        "description": "粘贴其他AI整理好的version=1 JSON；可在此检查、微调。选中全部并复制即为导出；留空显示模拟课表。无需配套网页编辑器。"
+      }
+    }
+  },
+  {
+    "title": "使用 AI 整理课程表",
+    "settings": {
+      "showAiPrompt": {
+        "type": "boolean",
+        "label": "展开 AI 生成提示词供复制",
+        "default": false,
+        "description": "开启后选中下方文本，Ctrl+A、Ctrl+C，发给其他AI并附上课表；完成后关闭此开关。"
+      },
+      "aiPrompt": {
+        "type": "string",
+        "label": "复制此提示词，去找 AI 生成课表",
+        "default": "你是 ClassWidget Schedule 课表 JSON 整理助手。请把我提供的图片、表格或文字课表转换为以下 version=1 格式，供离线 Windows 教学组件直接导入。先核对课程名称、单双周、星期、节次及起止时间；遇到模糊或缺失信息先向我提问，绝不猜测。信息确认齐全后，仅输出合法 JSON 对象，不用 Markdown 代码围栏、注释、说明或尾随逗号。 结构必须是 {\"version\":1,\"odd\":{\"1\":[],\"2\":[],\"3\":[],\"4\":[],\"5\":[]},\"even\":{\"1\":[],\"2\":[],\"3\":[],\"4\":[],\"5\":[]},\"exceptions\":[]}。odd=单周，even=双周；键1至5=周一至周五，两个星期的1至5键都必须提供，没有课用[]，不要把周六周日硬加为基础星期键。若每周相同，把确认后的相同课程分别填入odd和even。 课程对象为 {\"id\":\"1\",\"subject\":\"语文\",\"start\":\"07:40\",\"end\":\"08:20\",\"note\":\"可选备注\"}。id为非空字符串，最长12字，同一天唯一，是临时调课的关联键；subject非空且最长60字；note可省略，最长120字；文字字段不能有换行。时间必须同日本地24小时HH:mm，开始早于结束，不跨午夜，同一天课程不重叠，按开始时间排序。每天最多40节，通常按我提供的1至10节填写，不自行补课。 exceptions是按具体YYYY-MM-DD日期精确匹配的例外数组，最多730条、日期不能重复。例外对象可含date、holiday(布尔)、weekday(1至5)、parity(auto/odd/even)、patches。指定parity时必须同时给weekday。weekday+parity表示套用某个单双周的星期课表，不是修改当天自然教学周。例如周六补双周周一课：{\"date\":\"2026-12-12\",\"weekday\":1,\"parity\":\"even\"}；停课：{\"date\":\"2026-12-14\",\"holiday\":true}。 patches最多40条，id同一天唯一。替换：{\"id\":\"2\",\"subject\":\"物理\"}，未填字段继承原课程；删除：{\"id\":\"3\",\"remove\":true}；新增：{\"id\":\"7\",\"subject\":\"活动\",\"start\":\"16:00\",\"end\":\"16:40\"}，不存在的节次须完整名称和起止时间。可单独改start/end；note:\"\"可清空备注。合并后仍须同日、无重叠。优先级为局部调课>停课>调休>正常课表。停课日如有明确patch，仅恢复这些课程，其他仍停课。没有明确例外就用exceptions:[]。 教学周的校准、第一周周一日期、最后周和结束日期在小组件原生设置中另行配置，不要塞入本JSON。不要输出主题、强调色、窗口大小等字段。输出前逐日检查唯一节次、真实日期、时间重叠，以及所有日期例外合并后的有效性。请等待我提供课表。",
+        "visibleWhen": {
+          "key": "showAiPrompt",
+          "value": true
+        },
+        "description": "AI输出的JSON粘贴到“导入课表 JSON”。此处只是提示词，不是课程数据。"
+      }
+    }
+  },
+  {
+    "title": "视觉设置",
+    "settings": {
+      "theme": {
+        "type": "string",
+        "label": "主题",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "自动 · 跟随 Windows"
+          },
+          {
+            "value": "light",
+            "label": "浅色"
+          },
+          {
+            "value": "dark",
+            "label": "深色"
+          }
+        ]
+      },
+      "material": {
+        "type": "string",
+        "label": "背景材质",
+        "default": "neutral",
+        "options": [
+          {
+            "value": "neutral",
+            "label": "Apple Neutral · 中性"
+          },
+          {
+            "value": "tinted",
+            "label": "Tinted · 淡彩"
+          },
+          {
+            "value": "colorful",
+            "label": "Apple Colorful · 彩色"
+          }
+        ]
+      },
+      "color": {
+        "type": "string",
+        "label": "强调色",
+        "default": "blue",
+        "options": [
+          {
+            "value": "red",
+            "label": "红色"
+          },
+          {
+            "value": "blue",
+            "label": "蓝色"
+          },
+          {
+            "value": "orange",
+            "label": "橙色"
+          },
+          {
+            "value": "indigo",
+            "label": "靛蓝"
+          },
+          {
+            "value": "purple",
+            "label": "紫色"
+          },
+          {
+            "value": "teal",
+            "label": "青色"
+          },
+          {
+            "value": "green",
+            "label": "绿色"
+          },
+          {
+            "value": "pink",
+            "label": "粉色"
+          }
+        ]
+      }
+    }
+  }
 ]

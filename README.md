@@ -1,5 +1,7 @@
 # ClassWidget
 
+Phase 04.2：静态课程表默认6×14可显示10节课，最大8×18；原生JSON导入/微调/复制导出和AI提示词开关取代配套Web流程。Calendar/Countdown默认4×2，右侧同强调色圆环，倒计时环心留空。使用 `node scripts/render-phase042.mjs` 复现本轮原生预览，规范见[DESIGN.md](DESIGN.md)。
+
 基于 Vitrine 的 Windows 教师桌面组件。使用官方 SDK、TypeScript / TSX 和 SolidJS，离线运行，统一视觉设计。
 
 | 组件 | 功能 | 说明 |
@@ -12,7 +14,7 @@
 
 Phase 01 已人工验收通过。Phase 02 新增独立的 [Countdown 倒计时组件](countdown/README.md)，[实际验收记录](docs/phase02/acceptance.md)包含用户确认全部桌面操作通过的结果。统一设计规范见 [DESIGN.md](DESIGN.md) / [shared/DESIGN.md](shared/DESIGN.md)。单独构建倒计时使用 `npm run build:countdown` / `npm run pack:countdown`。
 
-Phase 03 新增 [Schedule 课程表](schedule/README.md)，支持独立教学周、单双周、调休和局部调课。`npm run build` / `npm run pack` 现在构建三个独立包；单独使用 `npm run build:schedule` / `npm run pack:schedule`。[离线课程表编辑器](schedule/Schedule-Editor.html) 随包提供，[验收记录](docs/phase03/acceptance.md)区分自动、真机与待人工项目。
+Phase 03 新增 [Schedule 课程表](schedule/README.md)，支持独立教学周、单双周、调休和局部调课。`npm run build` / `npm run pack` 现在构建三个独立包；单独使用 `npm run build:schedule` / `npm run pack:schedule`。旧阶段的[离线课程表编辑器](schedule/Schedule-Editor.html)源代码保留；0.2.2起不再随包提供，[验收记录](docs/phase03/acceptance.md)区分自动、真机与待人工项目。
 
 适合教室桌面长期展示的教学周历。使用官方 Vitrine SDK、TypeScript / TSX 和 SolidJS，独立安装，不修改 Vitrine 或 Vega。
 
@@ -30,10 +32,10 @@ npm test
 npm run pack
 ```
 
-产物：`school-calendar-0.1.0.vitrine`。双击即可由原版 Vitrine 安装，或执行：
+产物：`school-calendar-0.2.2.vitrine`。双击即可由原版 Vitrine 安装，或执行：
 
 ```powershell
-& "$env:LOCALAPPDATA/Programs/Vitrine/vitrine.exe" install .\school-calendar-0.1.0.vitrine
+& "$env:LOCALAPPDATA/Programs/Vitrine/vitrine.exe" install .\school-calendar-0.2.2.vitrine
 & "$env:LOCALAPPDATA/Programs/Vitrine/vitrine.exe" --panel --page add
 ```
 
@@ -42,6 +44,28 @@ npm run pack
 2×2 为文字优先的小卡片，4×2 为默认横向卡片，2×3 为纵向卡片。也支持拖动调整到声明范围内的其他尺寸。年份默认隐藏；英文日期只改变日期格式，星期和教学周继续使用中文。
 
 周数范围为 1–99 的整数；当前周不得超过总周数。原生设置面板提供数字上下界，本组件再做交叉校验。异常值会回退 / 截断，显示「周数已校正」；修正对应设置即可消除提示。回退仅用于显示，不悄悄改写用户保存的值。
+
+## 跨电脑接力开发
+
+新电脑安装 Node.js 22.18+、npm 和 Git 后，在 PowerShell 执行：
+
+```powershell
+git clone https://github.com/frayscc/classwidget.git
+cd classwidget
+.\scripts\setup.ps1
+npm run check
+npm run build
+npm test
+npm run pack
+```
+
+已有克隆先保存本地工作，再执行 `git pull --ff-only` 和 `./scripts/setup.ps1`。脚本可从任意当前目录调用，会回到项目根目录工作；每次执行 `npm ci` 按锁文件重建依赖，不升级依赖。参考仓库按 `docs/source-audit.md` 的三个完整 commit 恢复，其中 SDK pin 同时与 `package.json`、`package-lock.json` 核对。
+
+缺失参考仓库会自动克隆并 detached checkout 到审计版本；已有目录不会被删除、reset、pull 或切换分支。版本不符、有本地修改或非 Git 目录时会警告并保留现场，请人工核对后再开发。网络失败会停止，可修复代理 / 网络后重试；若首次克隆中断留下目录，需先检查该目录，再人工完成锁定版本 checkout。脚本沿用当前网络和代理配置，不修改全局 Git 设置。
+
+`node_modules/`、`references/`、各组件 `dist/` 与 `.vitrine` 安装包已被 Git 忽略。不要强制加入版本控制。源码与文档通过 Git 接力，**当前桌面实例、课表 JSON、教学周锚点和运行配置不会随 Git 自动迁移**。请自行备份课表 JSON；初始化脚本不读写 `%APPDATA%/Vitrine`，也不安装或启动宿主。
+
+原生验收需另行安装官方 Vitrine（既有验收版本为 2.0.4）。产物为根目录 `school-calendar-0.2.2.vitrine`、`countdown/countdown-0.2.2.vitrine`、`schedule/schedule-0.2.4.vitrine`。课表直接使用原生JSON设置，AI提示词见`schedule/AI-Schedule-Prompt.txt`，同名文本包含在安装包内。先阅读 `AGENTS.md`、`DESIGN.md` 和各阶段验收记录，确认未验收项后再继续开发。
 
 ## 原生预览
 

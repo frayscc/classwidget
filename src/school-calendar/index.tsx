@@ -1,65 +1,42 @@
 import { createMemo, Show } from "solid-js";
 import { mount, useClock, useResponsive, useSettings, type Style } from "@vitrine/sdk";
-import { defaults, localDate, presentation, teachingProgress, weekday } from "./model";
+import { defaults, localDate, teachingProgress, weekday } from "./model";
+import { ProgressRing } from "../../shared/progress-ring";
+import { surface } from "../../shared/surfaces";
+import { cardPadding } from "../../shared/layout";
 import { tokens } from "../../shared/design-tokens";
 import { font as sharedFont } from "../../shared/typography";
 import { usePalette } from "../../shared/theme";
 
 function Calendar() {
-  const settings = useSettings(defaults);
-  const p = usePalette(settings);
-  const now = useClock("minute"); // SDK owns and cleans up the minute timer.
-  // Memoize at day granularity: the minute check need not repaint a static date.
+  const settings = useSettings(defaults), p = usePalette(settings, "red"), now = useClock("minute");
   const date = createMemo(() => localDate(now(), settings().dateFormat, settings().showYear));
   const day = createMemo(() => weekday(now()));
   const weeks = createMemo(() => teachingProgress(settings().currentWeek, settings().totalWeeks));
   const size = useResponsive({ square: [136, 136], wide: [280, 136], tall: [136, 208] });
-  const mode = () => presentation(size().width, size().height, settings().layout);
-  const horizontal = () => mode().layout === "horizontal" || (mode().layout === "focus" && size().width / size().height >= 1.25);
-  const shortVertical = () => mode().layout === "vertical" && size().width > size().height;
-  const focus = () => mode().layout === "focus" && settings().showWeek;
-  const k = () => Math.min(tokens.maxScale, size().scale);
-  const ringVisible = () => settings().showProgress && !mode().compact;
-  const padding = () => (mode().compact ? 16 : shortVertical() ? 14 : focus() ? 18 : 22) * k();
-  const dateFont = () => {
-    const requested = (focus() ? 12 : settings().showYear ? 17 : shortVertical() ? 22 : mode().compact ? 23 : 28) * k();
-    const room = size().width - padding() * 2 - 2 - (horizontal() && ringVisible() ? 92 * k() : 0);
-    const units = Array.from(date()).reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 0.65 : 1), 0);
-    return Math.min(requested, room / (units + 0.1));
-  };
-  const font = (px: number, weight = 400): Style => sharedFont(px, k(), weight);
+  const compact = () => size().width < 210;
+  const large = () => size().width >= 260 && size().height >= 260;
+  const focus = () => settings().layout === "focus" && settings().showWeek;
+  const horizontal = () => !compact() && (size().height < 200 || (size().width > size().height * 1.3 && settings().layout !== "vertical"));
+  const ringVisible = () => settings().showProgress && !compact();
+  const text = (px: number, accent = false): Style => ({ ...sharedFont(px, 1, 600), color: accent ? p().accent : p().text, width: "100%", textOverflow: "ellipsis" });
   const secondary = () => [settings().showWeek && !focus() ? `第${weeks().currentWeek}周` : "", settings().showWeekday ? day() : ""].filter(Boolean).join(" · ");
-  const diameter = () => (horizontal() ? 76 : shortVertical() ? 40 : mode().layout === "focus" ? 62 : 72) * k();
-  const weekFont = () => Math.min(32 * k(), (size().width - padding() * 2 - 2 - (horizontal() && ringVisible() ? 88 * k() : 0)) / 3.5);
-  return (
-    <view style={{ width: "100%", height: "100%", borderRadius: tokens.radius * k(), background: p().bg,
-      border: `1px solid ${p().border}`, padding: padding(),
-      fontFamily: tokens.fontFamily, color: p().text, flexDirection: horizontal() ? "row" : "column",
-      alignItems: horizontal() ? "center" : "flex-start", justifyContent: "center", gap: (shortVertical() ? 8 : focus() ? 12 : 16) * k() }}>
-      <view style={{ flexDirection: "column", flexGrow: horizontal() ? 1 : 0, flexShrink: 1, minWidth: 0, gap: (focus() ? 3 : 6) * k(), width: horizontal() ? undefined : "100%" }}>
-        <Show when={focus()}>
-          <text style={{ ...font(12), fontSize: dateFont(), color: p().secondary }}>{date()}</text>
-          <text style={{ ...font(32, 600), fontSize: weekFont(), letterSpacing: -0.6 * k() }}>第{weeks().currentWeek}周</text>
-        </Show>
-        <Show when={!focus()}>
-          <text style={{ ...font(28, 600), fontSize: dateFont(), letterSpacing: -0.5 * k() }}>{date()}</text>
-        </Show>
-        <Show when={secondary()}><text style={{ ...font(mode().compact ? 13 : 14, 500), color: p().secondary }}>{secondary()}</text></Show>
-        <Show when={weeks().corrected}><text style={{ ...font(10), color: p().warning }}>周数已校正</text></Show>
-      </view>
-      <Show when={ringVisible()}>
-        <view style={{ width: diameter(), height: diameter(), flexShrink: 0, alignSelf: horizontal() ? "center" : "flex-end", alignItems: "center", justifyContent: "center" }}>
-          <svg width={diameter()} height={diameter()} viewBox="0 0 100 100" style={{ position: "absolute", left: 0, top: 0, width: diameter(), height: diameter() }}>
-            <circle cx={50} cy={50} r={44} fill="none" stroke={p().track} strokeWidth={5} />
-            <circle cx={50} cy={50} r={44} fill="none" stroke={p().accent} strokeWidth={5} strokeLinecap="round"
-              strokeDasharray={[Math.PI * 88, Math.PI * 88]} strokeDashoffset={Math.PI * 88 * (1 - weeks().progress)}
-              transform="rotate(-90 50 50)" style={{ transition: "stroke-dashoffset 420ms ease" }} />
-          </svg>
-          <Show when={!shortVertical()}><text style={{ ...font(12, 500), color: p().secondary, textAlign: "center" }}>{weeks().currentWeek} / {weeks().totalWeeks}</text></Show>
-        </view>
-      </Show>
+  const splitYear = () => settings().showYear;
+  const dateLine = () => splitYear() ? localDate(now(), settings().dateFormat, false) : date();
+  const diameter = () => horizontal() ? tokens.ringDiameter : Math.min(104, size().height - (settings().showYear ? 200 : focus() ? 180 : 142));
+  return <view style={{ ...surface(p(), size().width, size().height), padding: cardPadding(compact()), flexDirection: horizontal() ? "row" : "column", justifyContent: large() ? "space-between" : "center", alignItems: "flex-start", gap: 8 }}>
+    <view style={{ flexDirection: "column", minWidth: 0, flexShrink: 1, width: horizontal() ? size().width - 48 - (ringVisible() ? diameter() + 8 : 0) : "100%", gap: horizontal() && settings().showYear ? 4 : 8 }}>
+      <Show when={splitYear()}><text style={text(tokens.type.caption)}>{now().getFullYear()}年</text></Show>
+      <text style={text(settings().showYear && horizontal() ? 22 : focus() ? 20 : compact() ? 20 : large() ? 40 : ringVisible() ? 32 : 36, !focus())}>{dateLine()}</text>
+      <Show when={focus()}><text style={text(compact() ? 24 : large() ? 40 : 30, true)}>第{weeks().currentWeek}周</text></Show>
+      <Show when={!compact() && secondary() && !(focus() && settings().showYear)}><text style={text(horizontal() && ringVisible() ? 20 : large() ? 26 : 22)}>{secondary()}</text></Show>
+      <Show when={compact() && settings().showWeek && !focus() && !(settings().showYear && weeks().corrected)}><text style={text(tokens.type.caption)}>第{weeks().currentWeek}周</text></Show>
+      <Show when={compact() && settings().showWeekday && !weeks().corrected && !settings().showYear}><text style={text(tokens.type.caption)}>{day()}</text></Show>
+      <Show when={weeks().corrected}><text style={{ ...text(tokens.type.caption), color: p().warning }}>{compact() ? "周数校正" : "周数已校正"}</text></Show>
     </view>
-  );
+    <Show when={ringVisible()}>
+      <view style={{ alignSelf: horizontal() ? "center" : "flex-end" }}><ProgressRing diameter={diameter()} progress={weeks().progress} label={`${weeks().currentWeek}/${weeks().totalWeeks}`} accent={p().accent} track={p().track} text={p().text} /></view>
+    </Show>
+  </view>;
 }
-
 mount(() => <Calendar />);
