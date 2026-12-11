@@ -11,6 +11,8 @@ pub struct Config {
     pub edit_hotkey: String,
     pub pause_on_battery_saver: bool,
     pub language: Option<String>,
+    /// Management UI only: 0 system, 1 light, 2 dark. Widget themes stay independent.
+    pub management_theme: u8,
 }
 
 impl Default for Config {
@@ -21,6 +23,7 @@ impl Default for Config {
             pause_on_battery_saver: true,
             // `"system"` (or no value) follows the Windows display language.
             language: Some("system".into()),
+            management_theme: 0,
         }
     }
 }

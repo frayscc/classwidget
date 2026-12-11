@@ -1,11 +1,11 @@
 #include <winver.h>
 
-1 ICON "../../../assets/icon/vitrine.ico"
+1 ICON "../../../assets/classwidget/classwidget.ico"
 1 24 "vitrine.exe.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,0,0,0
-PRODUCTVERSION 2,0,0,0
+FILEVERSION 0,3,0,0
+PRODUCTVERSION 0,3,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -13,12 +13,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "Vitrine"
-      VALUE "FileDescription", "Vitrine desktop widgets"
-      VALUE "FileVersion", "2.0.0"
-      VALUE "ProductName", "Vitrine"
-      VALUE "ProductVersion", "2.0.0"
-      VALUE "OriginalFilename", "vitrine.exe"
+      VALUE "CompanyName", "ClassWidget"
+      VALUE "FileDescription", "ClassWidget — Desktop Widget Platform for Teachers"
+      VALUE "FileVersion", "0.3.0"
+      VALUE "ProductName", "ClassWidget"
+      VALUE "ProductVersion", "0.3.0"
+      VALUE "OriginalFilename", "ClassWidget.exe"
       VALUE "LegalCopyright", "MIT License"
     END
   END

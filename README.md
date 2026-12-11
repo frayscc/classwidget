@@ -1,5 +1,29 @@
 # ClassWidget
 
+ClassWidget — A Desktop Widget Platform for Teachers。
+
+Phase 06 已将主程序品牌、独立图标、原生分组导航、常规与安全、关于页和管理主题接入现有 Slint 管理框架。教学组件保持已验收版本；Classroom Lock 继续由 Rust 主程序统一鉴权。当前分支 `feature/desktop-management`，基于 `classroom-lock-phase05-stable`，不自动合并 main。
+
+```powershell
+npm ci
+npm run check
+npm test
+npm run build
+npm run pack
+./scripts/build-desktop.ps1
+./scripts/package-desktop.ps1 -SkipBuild
+./scripts/test-desktop-lock.ps1 -Idle
+```
+
+Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget/ClassWidget.exe)；安装包：[ClassWidget 0.3.0 Setup](desktop/dist/ClassWidget-0.3.0-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.3.0-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
+
+默认数据目录仍为 `%APPDATA%/ClassWidgetDesktop`，保留密码、课表、布局、已安装包及实例存储。以前指定其他目录的测试版须用 `start-classwidget.ps1 -DataDirectory '原目录'` 启动；不复制或重置凭证。管理主题不更改教学组件的主题。
+
+见 [管理端规范](desktop/DESIGN.md)、[审计](docs/phase06/audit.md)、[设计](docs/phase06/design.md)、[架构](docs/phase06/architecture.md)、[数据与回滚](docs/phase06/migration.md)、[测试与限制](docs/phase06/acceptance.md)、[跨设备构建](docs/phase06/build.md)。商店保留 Vitrine 社区来源和原作者，完整 MIT 许可证随程序提供。ClassWidget is based on Vitrine。
+
+<details>
+<summary>Phase 05 历史交付与构建记录</summary>
+
 Phase 05：Desktop 已接入 Classroom Lock，提供 Rust 统一权限、首次密码设置、解锁/改密、启动默认锁定及 5 分钟管理空闲自动锁定。源码在 `desktop/`，固定 Vitrine 2.0.4 基线；来源、边界与测试证据见 [架构](docs/phase05/architecture.md)、[权限审计](docs/phase05/security.md)和[验收记录](docs/phase05/acceptance.md)。纯组件稳定归档为 `widgets-v0.2-stable`，Desktop 开发使用 `feature/classroom-lock`，不自动合并 main。
 
 跨设备 Desktop 构建需额外安装 Rust stable MSVC、Visual Studio 2022 Build Tools 的 C++ 工作负载与 Windows 10/11 SDK。原版命令如下；首次构建需下载 Cargo.lock 固定的依赖：
@@ -121,3 +145,5 @@ npm run pack
 - [验收记录及未验证项目](docs/acceptance.md)
 
 `references/` 保存三个官方 Git 克隆，仅作源码审计参考；不参与构建、不复制进入本组件。SDK 是锁定 commit 的正常依赖，`package-lock.json` 固定解析结果。官方仓库保留自己的许可证；本组件原创实现采用 MIT。
+
+</details>

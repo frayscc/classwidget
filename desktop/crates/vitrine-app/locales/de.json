@@ -8,10 +8,9 @@
   "menu.autostart": "Mit Windows starten",
   "menu.data_folder": "Datenordner öffnen",
   "menu.get_more": "Weitere Widgets",
-  "menu.quit": "Vitrine beenden",
+  "menu.quit": "ClassWidget beenden",
   "menu.widget_settings": "Widgeteinstellungen…",
   "menu.remove_widget": "Widget entfernen",
-
   "edit.add_widget": "Widget hinzufügen",
   "edit.done": "Fertig",
   "edit.hint": "Widgets zum Verschieben ziehen · Eckpunkt ziehen, um die Größe zu ändern · Esc zum Beenden",
@@ -22,8 +21,7 @@
   "edit.no_results": "Keine Widgets für „{query}“ gefunden",
   "edit.no_widgets": "Keine Widgets installiert",
   "edit.no_favourites": "Markiere Widgets in der Systemsteuerung als Favoriten, um sie hier zu finden",
-
-  "status.not_running": "Vitrine wird nicht ausgeführt",
+  "status.not_running": "ClassWidget wird nicht ausgeführt",
   "status.saved": "Gespeichert",
   "status.could_not_save": "Speichern nicht möglich: {error}",
   "status.widget_removed": "Widget entfernt",
@@ -38,23 +36,18 @@
   "status.settings_reset": "Einstellungen zurückgesetzt",
   "status.could_not_autostart": "Autostart konnte nicht geändert werden: {error}",
   "status.hotkey_invalid": "Verwenden Sie Zusatztasten und eine Taste, z. B. Ctrl+Alt+V oder Win+Shift+F9.",
-
   "row.main_monitor": "Hauptanzeige",
   "row.missing_package": "Fehlendes Paket: {id}",
   "row.version": "Version {version}",
   "row.widgets": "{n} Widget|{n} Widgets",
   "row.settings_subtitle": "{pack} · Änderungen werden sofort übernommen",
-
   "setting.error_number": "Geben Sie eine Zahl ein.",
   "setting.error_option": "Wählen Sie eine der Optionen aus.",
   "setting.error_invalid": "Dieser Wert ist ungültig.",
-
   "dialog.install_title": "Widgetpaket installieren",
   "dialog.filter_packages": "Vitrine-Pakete",
   "dialog.filter_all": "Alle Dateien",
-
   "language.system": "Windows-Standard",
-
   "gallery.all_packs": "Alle Pakete",
   "gallery.favourites": "Favoriten",
   "store.all_tags": "Alle",
@@ -91,7 +84,6 @@
   "perm.info": "Liest Computername, Windows-Version und Betriebszeit",
   "perm.net": "Verbindet sich mit {host}",
   "perm.used_by": "Verwendet von {widgets}",
-
   "panel.nav_my_widgets": "Meine Widgets",
   "panel.nav_add_widgets": "Widgets hinzufügen",
   "panel.nav_packages": "Pakete",
@@ -113,9 +105,9 @@
   "panel.battery": "Akku sparen",
   "panel.battery_caption": "Systemwidgets im Akkubetrieb seltener aktualisieren.",
   "panel.hotkey": "Tastenkombination für „Layout bearbeiten“",
-  "panel.hotkey_caption": "Zum Beispiel Ctrl+Alt+V. Gilt ab dem nächsten Start von Vitrine.",
+  "panel.hotkey_caption": "Zum Beispiel Ctrl+Alt+V. Gilt ab dem nächsten Start von ClassWidget.",
   "panel.language": "Sprache",
-  "panel.language_caption": "Gilt für Vitrine und für Widgets, die sie unterstützen.",
+  "panel.language_caption": "Gilt für ClassWidget und für Widgets, die sie unterstützen.",
   "panel.data_folder": "Datenordner",
   "panel.data_folder_caption": "Layout, Einstellungen, Pakete und Protokolle.",
   "panel.open": "Öffnen",

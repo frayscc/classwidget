@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$DataDirectory = (Join-Path $env:APPDATA 'ClassWidgetDesktop'))
 $ErrorActionPreference='Stop'
-if (Get-Process ClassWidgetDesktop,vitrine -ErrorAction SilentlyContinue) {
+if (Get-Process ClassWidget,ClassWidgetDesktop,vitrine -ErrorAction SilentlyContinue) {
     throw '请先退出所有 Vitrine/ClassWidget 进程。忘记密码时可由受信任的 Windows 账户用任务管理器结束本应用；本脚本不终止任何进程。'
 }
 $profile = [IO.Path]::GetFullPath($DataDirectory)

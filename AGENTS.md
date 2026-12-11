@@ -10,7 +10,7 @@ Phase 04 用户已授权三个组件的统一视觉重构。V2 规范取代此�
 
 执行类型检查、有意义的模型及真实 bundle 回归、构建、打包和原版渲染；覆盖双主题、尺寸、长内容、缺省 / 错误和显示开关。新组件必须与三个官方组件在同主题同尺寸下同屏对比并人工验收，保持家族一致性。明确区分原生离屏渲染、设置预览与真实桌面操作；不得以拼图冒充桌面截图。
 
-Phase 05 已授权在 desktop/ 二次开发主程序，仅实现 Classroom Lock；references/ 官方参考仓库始终只读。不开发后台、Studio、Workers、ClassJournal、新桌面组件。不得覆盖用户课表、运行配置或已有本地修改。node_modules、references、dist、Rust target 和安装产物不提交。
+Phase 05 已授权在 desktop/ 二次开发主程序，实现 Classroom Lock；Phase 06 已授权品牌化与管理信息架构；references/ 官方参考仓库始终只读。不开发后台、Studio、Workers、ClassJournal、新桌面组件。不得覆盖用户课表、运行配置或已有本地修改。node_modules、references、dist、Rust target 和安装产物不提交。
 
 本阶段完成后暂停，等待用户人工验收，不自行扩展下一阶段。
 
@@ -18,7 +18,7 @@ Phase 05 已授权在 desktop/ 二次开发主程序，仅实现 Classroom Lock�
 
 - 正式主程序只在 desktop/ 开发；references/ 始终只读。保留上游 MIT 和版权声明，记录固定版本、提交及二次开发差异。
 - 使用 feature/classroom-lock 分支；稳定标签 widgets-v0.2-stable 保留三个已验收组件。源码导入独立提交，后续按阶段提交；不得强推、删除分支或自行合并 main。
-- 原始主程序构建及桌面验证通过后再修改业务代码；优先复用原版功能，不更换渲染技术、不重做商店或大规模品牌替换。
+- 原始主程序构建及桌面验证通过后再修改业务代码；优先复用原版功能，不更换渲染技术、不重做商店；Phase 06 授权的品牌化遵循下述管理端规则。
 - 新增管理操作必须经过主程序统一权限检查；独立面板、CLI/IPC、异步提交不得绕过。默认拒绝，启动锁定，不持久化 Unlocked。
 - 面板/CLI 管理写入经 desktop/crates/vitrine-app/src/security.rs 提交，不恢复独立进程直接写配置或安装的旧路径。原生管理事务与权限撤销串行；排队命令、菜单和异步安装均验证原会话代次。状态轮询、后台任务和普通悬停不得续期。
 - 测试数据、互斥体、IPC 与原版隔离，不同时运行争用桌面的宿主；不得覆盖个人数据。新增安全功能需状态机、密码、超时边界与关键命令回归，并明确未验证项目。
@@ -37,3 +37,17 @@ Apple Inspired多彩强调色取代默认鼠尾草绿；Calendar红、Countdown�
 Schedule不得添加点击、滚轮、分页或桌面交互；不重复显示星期/周次/单双周。6×14必须容纳10节课，最大8×18。竖卡当前课时间只在列表出现。原生JSON文本导入/检查/微调/复制导出；AI提示词由开关临时展开，不伪造宿主没有的复制按钮或文件API，不依赖配套Web设置。
 
 Calendar/Countdown宽卡圆环放右侧，使用shared/progress-ring.tsx、76DIP、同强调色；Calendar中心保留教学周分数，Countdown中心必须留空。Countdown只在明确起始日期存在时计算比例，不自动捏造起点。Calendar取消6×4并开放强调色设置；用户可见名称统一“强调色”。保留业务模型、用户数据及实例配置。
+
+
+## Phase 06 Desktop Management 长期规则
+
+- 当前目标平台为 Windows 10 22H2 x64 和 Windows 11 x64，维护同一代码与同一 x64 程序/安装包。新增功能不得无条件依赖 Windows 11 专属 API；系统材质、圆角等须运行时检测并合理降级，优先复用现有原生绘制保持视觉一致。编译通过不代表跨系统兼容验收，未经 Windows 10 真机或虚拟机实测必须明确标注未验证。
+
+- 当前开发分支 feature/desktop-management，基于已验收 Phase 05；保留 classroom-lock-phase05-stable，不擅自合并 main、强推或删除分支。
+- 产品为 ClassWidget — A Desktop Widget Platform for Teachers。Desktop Widgets 使用远距离 20 DIP 最小字号；教师近距离 Desktop Management 使用 desktop/DESIGN.md 的 14/16/22 DIP 体系，不互相套用。
+- 管理 UI 复用 Slint Fluent、ManagementTokens 和原生控件。教学展示继续复用 shared；不为未来编辑器另建颜色、间距、排版或权限体系。
+- 用户可见品牌 ClassWidget；上游许可证、crate、SDK、.vitrine 格式、组件 ID、引擎最低版本和真实商店来源不得无脑替换。
+- 保留 ClassWidgetDesktop 数据根、IPC、单实例和 Run 值，保证既有密码、布局、实例存储与组件兼容；不得通过清空配置或复制凭证绕过锁。自定义旧目录通过 start-classwidget.ps1 原路径启动。
+- 新页面在现有页面栈及 navigate 注册，未完成教学管理模块隐藏；所有有效回调使用 with!，写入经 security::mutate 在 Rust 最终提交时验证会话。后台轮询、渲染、导航状态同步不得伪装为管理操作续期。
+- 桌面组件负责展示，管理端负责业务配置，未来统一数据层负责存储分发。下一阶段课程表 GUI 需另行授权；本阶段不引入 Data Core、数据库、远程管理或其他新组件。
+- 发布前运行 Rust fmt/clippy/tests、组件 check/tests/build/pack、实际进程权限回归与 NSIS 构建；原生运行截图与离屏渲染分开标注，未实测 DPI/系统事件不记为通过。完成后暂停，等待人工验收。

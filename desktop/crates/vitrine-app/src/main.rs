@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 //! Vitrine — desktop widgets for Windows, drawn beneath the desktop icons.
 
+mod brand;
 mod bridge;
 mod chrome;
 mod edit;
@@ -27,19 +28,19 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "Vitrine 2
+    "ClassWidget 0.3.0
 
 USAGE:
-  vitrine                         run Vitrine (tray icon, widgets on the desktop)
-  vitrine --dev <package-dir>     run and live-reload an unpacked widget package
-  vitrine --panel                 open the control panel
-  vitrine --panel --page <name>   ...on gallery, packages, store or general
-  vitrine --edit | --quit         toggle edit mode / quit the running instance
-  vitrine install <file.vitrine>  install a widget package
-  vitrine render <package> <widget> [--cells WxH | --size WxH] [--scale S]
+  classwidget                         run ClassWidget (tray icon, widgets on the desktop)
+  classwidget --dev <package-dir>     run and live-reload an unpacked widget package
+  classwidget --panel                 open the control panel
+  classwidget --panel --page <name>   ...on gallery, packages, store or general
+  classwidget --edit | --quit         toggle edit mode / quit the running instance
+  classwidget install <file.vitrine>  install a widget package
+  classwidget render <package> <widget> [--cells WxH | --size WxH] [--scale S]
                  [--settings JSON] [--wait MS] [--network] [--backdrop IMAGE]
                  --out <file.png>
-  vitrine --version"
+  classwidget --version"
 }
 
 /// Attaches to the parent console so CLI subcommands can print (the exe is a GUI app).
@@ -243,6 +244,12 @@ fn strip_verbatim(p: &std::path::Path) -> PathBuf {
 }
 
 fn main() {
+    // A distinct taskbar/app identity; compatible IPC and profile IDs stay unchanged.
+    let _ = unsafe {
+        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::w!(
+            "ClassWidget.Desktop"
+        ))
+    };
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--security") {
         let _ = security_ui::run(args.iter().any(|a| a == "--change-password"));
@@ -255,7 +262,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget Desktop · Classroom Lock test 1 (Vitrine {})",
+                "ClassWidget 0.3.0 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -283,7 +290,7 @@ fn main() {
             }
             if !runtime::send_command(cmd) {
                 attach_console();
-                eprintln!("Vitrine is not running");
+                eprintln!("ClassWidget is not running");
                 std::process::exit(1);
             }
         }
@@ -331,12 +338,15 @@ fn main() {
                 runtime::notify_reload();
                 return;
             }
-            log::info!("Vitrine {} starting", env!("CARGO_PKG_VERSION"));
+            log::info!(
+                "ClassWidget 0.3.0 (engine {}) starting",
+                env!("CARGO_PKG_VERSION")
+            );
             if let Err(e) = runtime::run() {
                 log::error!("fatal: {e}");
                 std::process::exit(1);
             }
-            log::info!("Vitrine stopped");
+            log::info!("ClassWidget stopped");
         }
         Cmd::Open(path) => {
             logger::init_file();

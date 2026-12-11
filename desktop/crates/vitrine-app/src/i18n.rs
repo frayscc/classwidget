@@ -241,7 +241,7 @@ pub fn ui_font() -> &'static str {
         "zh" => "Microsoft YaHei UI",
         "ja" => "Yu Gothic UI",
         "ko" => "Malgun Gothic",
-        _ => "Segoe UI Variable Text",
+        _ => "Segoe UI",
     }
 }
 

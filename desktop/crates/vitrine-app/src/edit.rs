@@ -555,7 +555,7 @@ impl EditMode {
                 CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
                     CLASS,
-                    w!("Vitrine — edit layout"),
+                    w!("ClassWidget — edit layout"),
                     WS_POPUP | WS_VISIBLE,
                     rect.left,
                     rect.top,

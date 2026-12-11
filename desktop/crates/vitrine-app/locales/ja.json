@@ -8,10 +8,9 @@
   "menu.autostart": "Windows と同時に起動",
   "menu.data_folder": "データ フォルダーを開く",
   "menu.get_more": "その他のウィジェットを入手",
-  "menu.quit": "Vitrine を終了",
+  "menu.quit": "ClassWidget を終了",
   "menu.widget_settings": "ウィジェットの設定…",
   "menu.remove_widget": "ウィジェットを削除",
-
   "edit.add_widget": "ウィジェットを追加",
   "edit.done": "完了",
   "edit.hint": "ドラッグしてウィジェットを移動 · 角の点をドラッグしてサイズを変更 · Esc で終了",
@@ -22,8 +21,7 @@
   "edit.no_results": "「{query}」に一致するウィジェットはありません",
   "edit.no_widgets": "ウィジェットがインストールされていません",
   "edit.no_favourites": "コントロール パネルでウィジェットをお気に入りに追加すると、ここに表示されます",
-
-  "status.not_running": "Vitrine は実行されていません",
+  "status.not_running": "ClassWidget は実行されていません",
   "status.saved": "保存しました",
   "status.could_not_save": "保存できませんでした: {error}",
   "status.widget_removed": "ウィジェットを削除しました",
@@ -38,23 +36,18 @@
   "status.settings_reset": "設定をリセットしました",
   "status.could_not_autostart": "自動起動の設定を変更できませんでした: {error}",
   "status.hotkey_invalid": "修飾キーとキーを組み合わせてください (例: Ctrl+Alt+V、Win+Shift+F9)。",
-
   "row.main_monitor": "メイン ディスプレイ",
   "row.missing_package": "パッケージ {id} が見つかりません",
   "row.version": "バージョン {version}",
   "row.widgets": "ウィジェット {n} 個",
   "row.settings_subtitle": "{pack} · 変更はすぐに適用されます",
-
   "setting.error_number": "数値を入力してください。",
   "setting.error_option": "いずれかのオプションを選択してください。",
   "setting.error_invalid": "この値は無効です。",
-
   "dialog.install_title": "ウィジェット パッケージのインストール",
   "dialog.filter_packages": "Vitrine パッケージ",
   "dialog.filter_all": "すべてのファイル",
-
   "language.system": "Windows の既定",
-
   "gallery.all_packs": "すべてのパッケージ",
   "gallery.favourites": "お気に入り",
   "store.all_tags": "すべて",
@@ -91,7 +84,6 @@
   "perm.info": "コンピューター名、Windows のバージョン、稼働時間を読み取ります",
   "perm.net": "{host} に接続します",
   "perm.used_by": "使用するウィジェット: {widgets}",
-
   "panel.nav_my_widgets": "マイ ウィジェット",
   "panel.nav_add_widgets": "ウィジェットの追加",
   "panel.nav_packages": "パッケージ",
@@ -113,9 +105,9 @@
   "panel.battery": "バッテリーの節約",
   "panel.battery_caption": "バッテリー駆動時はシステム ウィジェットの更新頻度を下げます。",
   "panel.hotkey": "[レイアウトの編集] のショートカット",
-  "panel.hotkey_caption": "例: Ctrl+Alt+V。次回 Vitrine を起動したときに有効になります。",
+  "panel.hotkey_caption": "例: Ctrl+Alt+V。次回 ClassWidget を起動したときに有効になります。",
   "panel.language": "言語",
-  "panel.language_caption": "Vitrine と、言語設定に対応したウィジェットで使われます。",
+  "panel.language_caption": "ClassWidget と、言語設定に対応したウィジェットで使われます。",
   "panel.data_folder": "データ フォルダー",
   "panel.data_folder_caption": "レイアウト、設定、パッケージ、ログ。",
   "panel.open": "開く",

@@ -1725,7 +1725,8 @@ fn navigate(ui: &PanelWindow, st: &mut State, page: Option<&str>, instance: Opti
     match page {
         Some("gallery" | "add") => ui.set_page(1),
         Some("packages") => ui.set_page(2),
-        Some("general") => ui.set_page(3),
+        Some("general" | "security") => ui.set_page(3),
+        Some("about") => ui.set_page(8),
         Some("store") => {
             ui.set_page(6);
             open_store(ui, st);
@@ -1757,17 +1758,13 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     let ui = PanelWindow::new().map_err(|e| e.to_string())?;
     i18n::apply_to_slint();
     ui.set_ui_font(s(i18n::ui_font()));
-    ui.set_theme(match std::env::var("VITRINE_THEME").as_deref() {
-        Ok("light") => 1,
-        Ok("dark") => 2,
-        _ => 0,
-    });
     let st = Rc::new(RefCell::new(State::load()));
     PANEL.with(|p| *p.borrow_mut() = Some((ui.as_weak(), st.clone())));
     {
         let st = &mut st.borrow_mut();
         set_languages(&ui, &st.config);
-        ui.set_version(s(env!("CARGO_PKG_VERSION")));
+        ui.set_version(s(crate::brand::VERSION));
+        ui.set_theme(i32::from(st.config.management_theme.min(2)));
         ui.set_autostart(shellapi::autostart_enabled());
         ui.set_slow_on_battery(st.config.pause_on_battery_saver);
         ui.set_hotkey(s(st.config.edit_hotkey.as_str()));
@@ -1779,6 +1776,10 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         let weak = ui.as_weak();
         let st = st.clone();
         crate::bridge::listen(move |req| {
+            if !crate::security::client_alive() {
+                let _ = slint::quit_event_loop();
+                return;
+            }
             if let Some(ui) = weak.upgrade() {
                 navigate(
                     &ui,
@@ -1956,6 +1957,21 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         st.config.start_with_windows = on;
         let _ = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()));
     }));
+    ui.on_set_theme(with!(|ui, st, index: i32| {
+        let mut config = st.config.clone();
+        config.management_theme = index.clamp(0, 2) as u8;
+        match crate::security::mutate(crate::security::Op::SaveConfig(config.clone())) {
+            Ok(_) => {
+                st.config = config;
+                ui.set_theme(index.clamp(0, 2));
+                ui.set_status(s(t("status.saved")));
+            }
+            Err(e) => {
+                ui.set_status(s(e));
+            }
+        }
+    }));
+    ui.on_navigated(with!(|_ui, _st| {}));
     ui.on_set_slow_on_battery(with!(|ui, st, on: bool| {
         st.config.pause_on_battery_saver = on;
         let _ = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()));
@@ -2076,7 +2092,9 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         }
     }));
 
-    ui.on_security_change(|| crate::security::show_dialog(true));
+    ui.on_security_change(with!(|_ui, _st| {
+        crate::security::show_dialog(true);
+    }));
     ui.on_security_lock(|| {
         let _ = crate::security::mutate(crate::security::Op::Lock);
     });

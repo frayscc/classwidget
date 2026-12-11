@@ -136,6 +136,7 @@ pub fn step(items: &[Item], from: Option<usize>, dir: i32) -> Option<usize> {
 pub struct Theme {
     pub dark: bool,
     pub accent: D2D1_COLOR_F,
+    acrylic: bool,
 }
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
@@ -166,7 +167,11 @@ impl Theme {
         } else {
             base
         };
-        Theme { dark, accent }
+        Theme {
+            dark,
+            accent,
+            acrylic: crate::chrome::mica_supported(),
+        }
     }
 
     fn ink(&self, a: f32) -> D2D1_COLOR_F {
@@ -178,10 +183,11 @@ impl Theme {
     }
 
     fn fill(&self) -> D2D1_COLOR_F {
+        let alpha = if self.acrylic { 0.82 } else { 1.0 };
         if self.dark {
-            rgba(0.17, 0.17, 0.17, 0.82)
+            rgba(0.17, 0.17, 0.17, alpha)
         } else {
-            rgba(0.98, 0.98, 0.98, 0.82)
+            rgba(0.98, 0.98, 0.98, alpha)
         }
     }
 
@@ -321,7 +327,7 @@ impl Fonts {
             let icons = icon_family(dwrite);
             Ok(Fonts {
                 dwrite: dwrite.clone(),
-                text: make(w!("Segoe UI Variable Text"), TEXT_PT, false)?,
+                text: make(w!("Segoe UI"), TEXT_PT, false)?,
                 icon: make(icons, 16.0, true)?,
                 small_icon: make(icons, 12.0, true)?,
             })
@@ -510,9 +516,36 @@ impl Menu<'_> {
             let set = |attr: DWMWINDOWATTRIBUTE, v: i32| {
                 let _ = DwmSetWindowAttribute(hwnd, attr, &v as *const i32 as *const _, 4);
             };
-            set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0);
+            let corner = DWMWCP_ROUND.0;
+            if DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner as *const i32).cast(),
+                4,
+            )
+            .is_err()
+            {
+                // Windows 10: retain the same custom menu and rounded silhouette.
+                // SetWindowRgn takes ownership on success; free only on failure.
+                let radius = (8.0 * scale).round() as i32;
+                let region = windows::Win32::Graphics::Gdi::CreateRoundRectRgn(
+                    0,
+                    0,
+                    rect.right - rect.left + 1,
+                    rect.bottom - rect.top + 1,
+                    radius * 2,
+                    radius * 2,
+                );
+                if !region.is_invalid()
+                    && windows::Win32::Graphics::Gdi::SetWindowRgn(hwnd, Some(region), true) == 0
+                {
+                    let _ = windows::Win32::Graphics::Gdi::DeleteObject(region.into());
+                }
+            }
             set(DWMWA_USE_IMMERSIVE_DARK_MODE, self.theme.dark as i32);
-            set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0);
+            if crate::chrome::mica_supported() {
+                set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0);
+            }
             let m = MARGINS {
                 cxLeftWidth: -1,
                 cxRightWidth: -1,

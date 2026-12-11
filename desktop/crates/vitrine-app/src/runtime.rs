@@ -1485,13 +1485,28 @@ impl Runtime {
             shellapi::autostart_enabled(),
         );
         if crate::security::is_unlocked() {
+            items.insert(0, Item::Separator);
             items.insert(0, Item::action(91, "立即锁定"));
-            items.insert(0, Item::disabled("已解锁"));
+            items.insert(
+                0,
+                Item::Action {
+                    id: 93,
+                    label: "已解锁".into(),
+                    checked: false,
+                    enabled: false,
+                },
+            );
         } else {
             items = vec![
-                Item::disabled("已锁定"),
-                Item::action(92, "关于软件"),
+                Item::Action {
+                    id: 94,
+                    label: "已锁定".into(),
+                    checked: false,
+                    enabled: false,
+                },
                 Item::action(90, "管理员解锁"),
+                Item::Separator,
+                Item::action(92, "关于软件"),
             ];
         }
         let anchor = crate::flyout::Anchor::Above(pt);
@@ -1538,7 +1553,9 @@ impl Runtime {
             std::thread::spawn(|| unsafe {
                 let _ = MessageBoxW(
                     None,
-                    w!("ClassWidget Desktop · Classroom Lock\n管理员无操作 5 分钟后自动锁定。"),
+                    w!(
+                        "ClassWidget 0.3.0\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                    ),
                     w!("关于 ClassWidget"),
                     MB_OK,
                 );
@@ -2076,6 +2093,12 @@ fn menu_decor(cmd: u32) -> crate::flyout::Decor {
     if cmd == crate::flyout::SUBMENU {
         return icon('\u{E71D}');
     }
+    match cmd {
+        90 | 93 => return icon('\u{E785}'), // Unlock, shared Fluent / MDL2 code point.
+        91 | 94 => return icon('\u{E72E}'), // Lock. Disabled rows inherit muted ink.
+        92 => return icon('\u{E946}'),
+        _ => {}
+    }
     match MenuCommand::decode(cmd) {
         MenuCommand::Gallery => icon('\u{E710}'),
         MenuCommand::Edit => icon('\u{E70F}'),
@@ -2087,6 +2110,23 @@ fn menu_decor(cmd: u32) -> crate::flyout::Decor {
         MenuCommand::Quit => icon('\u{E711}'),
         MenuCommand::Remove => icon('\u{E74D}'),
         MenuCommand::Add(_) | MenuCommand::Unknown => Decor::default(),
+    }
+}
+
+#[cfg(test)]
+mod security_menu_visual_tests {
+    #[test]
+    fn permission_rows_share_lock_glyphs_without_becoming_toggles() {
+        for (command, glyph) in [
+            (90, '\u{E785}'),
+            (93, '\u{E785}'),
+            (91, '\u{E72E}'),
+            (94, '\u{E72E}'),
+        ] {
+            let decor = super::menu_decor(command);
+            assert_eq!(decor.icon, Some(glyph));
+            assert!(!decor.toggle);
+        }
     }
 }
 
@@ -2299,7 +2339,7 @@ pub fn run() -> Result<(), String> {
         let host = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             HOST_CLASS,
-            w!("Vitrine"),
+            w!("ClassWidget"),
             WS_POPUP,
             0,
             0,
@@ -2325,7 +2365,7 @@ pub fn run() -> Result<(), String> {
         rt.install_bundled();
         input::start(rt.routing.clone(), host);
         start_icon_poller(rt.routing.clone());
-        rt.tray = Some(Tray::add(host, WM_APP_TRAY, "Vitrine"));
+        rt.tray = Some(Tray::add(host, WM_APP_TRAY, "ClassWidget · 桌面教学组件"));
         rt.reload();
         rt.attach();
         rt.check_power();
@@ -2723,7 +2763,7 @@ mod tests {
         assert_eq!(items[9], Item::Separator);
         assert_eq!(
             action(&items[10]),
-            (Runtime::CMD_QUIT, "Quit Vitrine", false, true)
+            (Runtime::CMD_QUIT, "Quit ClassWidget", false, true)
         );
     }
 

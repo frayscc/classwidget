@@ -51,12 +51,12 @@ pub fn init_stderr() {
     log::set_max_level(level);
 }
 
-/// Logs to `%APPDATA%\Vitrine\logs\vitrine-YYYY-MM-DD.log`, keeping 7 days.
+/// Logs to `%APPDATA%\ClassWidgetDesktop\logs\classwidget-YYYY-MM-DD.log`, keeping 7 days.
 pub fn init_file() {
     let dir = vitrine_widgets::paths::logs_dir();
     let _ = std::fs::create_dir_all(&dir);
     let day = &time_of_day()[..10];
-    let path = dir.join(format!("vitrine-{day}.log"));
+    let path = dir.join(format!("classwidget-{day}.log"));
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let mut logs: Vec<_> = entries
             .flatten()

@@ -3,6 +3,17 @@
 
 import { Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch } from "std-widgets.slint";
 
+// Desktop tokens intentionally use a near-use scale; see desktop/DESIGN.md.
+export global ManagementTokens {
+    out property <bool> dark: Palette.foreground == #ffffff;
+    out property <color> blue: dark ? #91C4FF : #075BC8;
+    out property <color> red: dark ? #FFACB5 : #B92231;
+    out property <length> body: 14px;
+    out property <length> title: 22px;
+    out property <length> page-inset: 28px;
+    out property <length> radius: 8px;
+}
+
 export struct InstanceRow {
     id: string,
     name: string,
@@ -144,70 +155,45 @@ export struct SettingRow {
 }
 
 component Glyph inherits Text {
-    font-family: "Segoe Fluent Icons";
+    font-family: "Segoe MDL2 Assets";
     font-size: 16px;
     vertical-alignment: center;
     horizontal-alignment: center;
 }
 
-component NavItem inherits Rectangle {
+component NavItem inherits FocusScope {
     in property <string> glyph;
     in property <string> label;
     in property <bool> selected;
-    // A count shown as an accent pill at the end (0 hides it).
     in property <int> badge;
     callback clicked();
-    height: 36px;
-    border-radius: 4px;
-    background: selected ? Palette.foreground.with-alpha(0.06)
-        : touch.pressed ? Palette.foreground.with-alpha(0.03)
-        : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
-    animate background { duration: 120ms; }
-    touch := TouchArea {
-        clicked => { root.clicked(); }
+    height: 38px;
+    accessible-role: button;
+    accessible-label: root.label;
+    key-pressed(event) => {
+        if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+        reject
     }
     Rectangle {
-        x: 0;
-        width: 3px;
-        height: root.selected ? 16px : 0px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 1.5px;
-        background: Palette.accent-background;
-        animate height { duration: 180ms; easing: ease-out; }
-    }
-    HorizontalLayout {
-        padding-left: 14px;
-        spacing: 12px;
-        Glyph { text: root.glyph; width: 20px; }
-        Text {
-            text: root.label;
-            vertical-alignment: center;
-            font-size: 14px;
+        border-radius: 6px;
+        border-width: root.has-focus ? 2px : 0;
+        border-color: ManagementTokens.blue;
+        background: root.selected ? ManagementTokens.blue.with-alpha(0.10)
+            : touch.pressed ? Palette.foreground.with-alpha(0.08)
+            : touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+        Rectangle {
+            x: 0; y: (parent.height - self.height) / 2;
+            width: 3px; height: root.selected ? 18px : 0px;
+            border-radius: 1.5px; background: ManagementTokens.blue;
         }
-        Rectangle { }
-        VerticalLayout {
-            alignment: center;
-            padding-right: 10px;
-            Rectangle {
-                height: 18px;
-                width: Math.max(18px, badge-text.preferred-width + 10px);
-                border-radius: 9px;
-                background: Palette.accent-background;
-                opacity: root.badge > 0 ? 1 : 0;
-                transform-scale-x: root.badge > 0 ? 100% : 60%;
-                transform-scale-y: root.badge > 0 ? 100% : 60%;
-                animate opacity { duration: 180ms; }
-                animate transform-scale-x, transform-scale-y { duration: 260ms; easing: cubic-bezier(0.2, 1.4, 0.4, 1); }
-                badge-text := Text {
-                    text: root.badge;
-                    color: Palette.accent-foreground;
-                    font-size: 11px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
+        HorizontalLayout {
+            padding-left: 14px; padding-right: 12px; spacing: 12px;
+            Glyph { text: root.glyph; width: 20px; color: root.selected ? ManagementTokens.blue : Palette.foreground; }
+            Text { text: root.label; font-size: 14px; vertical-alignment: center; }
+            Rectangle { }
+            if root.badge > 0: Text { text: root.badge; color: ManagementTokens.blue; font-weight: 600; vertical-alignment: center; }
         }
+        touch := TouchArea { clicked => { root.focus(); root.clicked(); } }
     }
 }
 
@@ -219,7 +205,7 @@ component Card inherits Rectangle {
 }
 
 component PageTitle inherits Text {
-    font-size: 28px;
+    font-size: ManagementTokens.title;
     font-weight: 600;
 }
 
@@ -256,7 +242,7 @@ component Page inherits Rectangle {
         height: parent.height;
         ScrollView {
             content := VerticalLayout {
-                padding: 36px;
+                padding: ManagementTokens.page-inset;
                 padding-top: 28px;
                 spacing: 8px;
                 alignment: start;
@@ -661,7 +647,7 @@ component ViewToggle inherits Rectangle {
             width: 12px;
             height: 3px;
             border-radius: 1.5px;
-            background: Palette.accent-background;
+            background: ManagementTokens.blue;
         }
     }
     for glyph[i] in ["\u{ECA5}", "\u{E8FD}"]: Rectangle {
@@ -1007,8 +993,8 @@ component SectionTitle inherits Text {
 }
 
 export component PanelWindow inherits Window {
-    title: "ClassWidget Desktop · 管理";
-    icon: @image-url("../../../assets/icon/png/vitrine-32.png");
+    title: "ClassWidget · 桌面管理";
+    icon: @image-url("../../../assets/classwidget/classwidget-64.png");
     preferred-width: 980px;
     preferred-height: 680px;
     min-width: 760px;
@@ -1016,13 +1002,13 @@ export component PanelWindow inherits Window {
     // Set from Rust before the window shows: Windows 11 22H2+ draws Mica under the title bar and
     // the transparent client area, so caption and navigation pane are one surface.
     in-out property <bool> mica;
-    background: root.mica ? transparent : Palette.alternate-background;
+    background: Palette.alternate-background;
     // The palette in use, for the title bar's light or dark caption.
     out property <bool> dark-scheme: Palette.foreground == #ffffff;
     callback scheme-changed(bool);
     changed dark-scheme => { root.scheme-changed(root.dark-scheme); }
     // Set from Rust: the Windows UI font for CJK languages.
-    in property <string> ui-font: "Segoe UI Variable Text";
+    in property <string> ui-font: "Segoe UI";
     default-font-family: root.ui-font;
     default-font-size: 14px;
 
@@ -1088,6 +1074,8 @@ export component PanelWindow inherits Window {
     callback set-language(int);
     callback open-folder();
     callback edit-layout();
+    callback navigated();
+    callback set-theme(int);
     callback security-change();
     callback security-lock();
 
@@ -1157,8 +1145,9 @@ export component PanelWindow inherits Window {
         root.store-filter-changed();
     }
 
-    // 0 follows Windows, 1 light, 2 dark (the VITRINE_THEME environment variable).
+    // Persisted management preference: 0 system, 1 light, 2 dark.
     in property <int> theme;
+    changed page => { root.navigated(); }
     changed theme => {
         Palette.color-scheme = root.theme == 1 ? ColorScheme.light : root.theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
@@ -1198,11 +1187,18 @@ export component PanelWindow inherits Window {
         HorizontalLayout {
             // Navigation pane.
             Rectangle {
-                width: 264px;
+                width: 224px;
                 VerticalLayout {
                     padding: 8px;
                     padding-top: 4px;
                     spacing: 4px;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        Image { source: @image-url("../../../assets/classwidget/classwidget-64.png"); width: 30px; height: 30px; }
+                        Text { text: "ClassWidget"; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                    }
+                    Caption { text: "桌面组件"; x: 14px; height: 26px; vertical-alignment: center; }
                     NavItem {
                         glyph: "\u{E8A9}";
                         label: @tr("My widgets");
@@ -1228,13 +1224,28 @@ export component PanelWindow inherits Window {
                         selected: root.page == 2;
                         clicked => { root.page = 2; }
                     }
+                    Rectangle { height: 12px; }
+                    Caption { text: "系统设置"; x: 14px; height: 26px; vertical-alignment: center; }
                     NavItem {
                         glyph: "\u{E713}";
-                        label: @tr("General");
+                        label: @tr("General & security");
                         selected: root.page == 3;
                         clicked => { root.page = 3; }
                     }
+                    NavItem {
+                        glyph: "\u{E946}";
+                        label: "关于 ClassWidget";
+                        selected: root.page == 8;
+                        clicked => { root.page = 8; }
+                    }
                     Rectangle { }
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        Glyph { text: "\u{E73E}"; width: 18px; color: ManagementTokens.blue; }
+                        Caption { text: "管理员已解锁"; }
+                    }
+                    Button { text: "立即锁定"; clicked => { root.security-lock(); } }
                     Caption {
                         text: root.status;
                         x: 12px;
@@ -1260,8 +1271,7 @@ export component PanelWindow inherits Window {
                     height: parent.height + 2px;
                     border-top-left-radius: 8px;
                     border-width: 1px;
-                    background: !root.mica ? Palette.background
-                        : root.dark-scheme ? #3a3a3a4c : #ffffff80;
+                    background: Palette.background;
                     border-color: root.dark-scheme ? #0000001a : #0000000f;
                 }
 
@@ -1534,11 +1544,11 @@ export component PanelWindow inherits Window {
 
                 Page {
                     active: root.page == 3;
-                    PageTitle { text: @tr("General"); }
+                    PageTitle { text: @tr("General & security"); }
                     VerticalLayout {
                         spacing: 12px;
-                        Text { text: "安全"; font-size: 20px; font-weight: 600; }
-                        Text { text: "管理操作空闲 5 分钟后自动锁定"; font-size: 20px; wrap: word-wrap; }
+                        Text { text: "管理员安全"; font-size: 16px; font-weight: 600; }
+                        Caption { text: "管理操作空闲 5 分钟后自动锁定。重启后需要重新验证密码。"; }
                         HorizontalLayout {
                             spacing: 12px;
                             Button { text: "修改管理员密码"; clicked => { root.security-change(); } }
@@ -1546,6 +1556,25 @@ export component PanelWindow inherits Window {
                         }
                     }
                     Rectangle { height: 8px; }
+                    Card {
+                        height: 76px;
+                        HorizontalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "管理界面外观"; }
+                                Caption { text: "只影响管理窗口，组件继续使用各自的主题。"; }
+                            }
+                            Rectangle { }
+                            ComboBox {
+                                width: 140px;
+                                model: ["跟随系统", "浅色", "深色"];
+                                current-index: root.theme;
+                                selected => { root.set-theme(self.current-index); }
+                            }
+                        }
+                    }
                     Card {
                         height: 68px;
                         HorizontalLayout {
@@ -1590,7 +1619,7 @@ export component PanelWindow inherits Window {
                             VerticalLayout {
                                 alignment: center;
                                 Text { text: @tr("Edit layout shortcut"); }
-                                Caption { text: @tr("For example Ctrl+Alt+V. Takes effect the next time Vitrine starts."); }
+                                Caption { text: @tr("For example Ctrl+Alt+V. Takes effect the next time ClassWidget starts."); }
                                 if root.hotkey-error != "": Text {
                                     text: root.hotkey-error;
                                     color: #e81123;
@@ -1618,7 +1647,7 @@ export component PanelWindow inherits Window {
                             VerticalLayout {
                                 alignment: center;
                                 Text { text: @tr("Language"); }
-                                Caption { text: @tr("Used by Vitrine and by widgets that support it."); }
+                                Caption { text: @tr("Used by ClassWidget and by widgets that support it."); }
                             }
                             Rectangle { }
                             VerticalLayout {
@@ -1919,6 +1948,27 @@ export component PanelWindow inherits Window {
                 }
 
                 Page {
+                    active: root.page == 8;
+                    PageTitle { text: "关于 ClassWidget"; }
+                    Rectangle { height: 16px; }
+                    Image { source: @image-url("../../../assets/classwidget/classwidget-128.png"); width: 72px; height: 72px; }
+                    Text { text: "ClassWidget"; font-size: 22px; font-weight: 600; }
+                    Text { text: "A Desktop Widget Platform for Teachers"; wrap: word-wrap; }
+                    Caption { text: "版本 " + root.version + " · Windows 桌面管理"; }
+                    Rectangle { height: 20px; }
+                    SectionTitle { text: "面向教师与教室"; }
+                    Text { text: "桌面组件持续展示教学信息；教师解锁后管理布局、组件与设置。"; wrap: word-wrap; }
+                    Rectangle { height: 20px; }
+                    SectionTitle { text: "开源与内容来源"; }
+                    Text { text: "ClassWidget is based on Vitrine."; wrap: word-wrap; }
+                    Caption { text: "Vitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n随程序附有完整 LICENSE-Vitrine.txt。第三方依赖继续遵循各自许可证。"; }
+                    Caption { text: "组件商店连接 Vitrine 社区目录。上游组件包的作者、权限和来源保留原始标注。"; }
+                    Rectangle { height: 20px; }
+                    SectionTitle { text: "数据与安全"; }
+                    Caption { text: "数据保存在独立的 ClassWidgetDesktop 配置目录。升级沿用已有密码、布局和组件设置；每次启动默认锁定。"; }
+                }
+
+                Page {
                     active: root.page == 7;
                     HorizontalLayout {
                         spacing: 8px;
@@ -2063,7 +2113,7 @@ export component PanelWindow inherits Window {
                                 Glyph {
                                     text: p.glyph;
                                     width: 20px;
-                                    color: Palette.accent-background;
+                                    color: ManagementTokens.blue;
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -2119,8 +2169,11 @@ export component SecurityWindow inherits Window {
     callback cancelled();
     title: "ClassWidget · " + root.heading;
     default-font-family: "Microsoft YaHei UI";
-    default-font-size: 20px;
-    preferred-width: 500px;
+    default-font-size: 14px;
+    icon: @image-url("../../../assets/classwidget/classwidget-64.png");
+    in property <int> theme;
+    changed theme => { Palette.color-scheme = root.theme == 1 ? ColorScheme.light : root.theme == 2 ? ColorScheme.dark : ColorScheme.unknown; }
+    preferred-width: 440px;
     always-on-top: true;
     forward-focus: password-input;
     FocusScope {
@@ -2170,7 +2223,7 @@ export component SecurityWindow inherits Window {
 }
 
 export component PromptWindow inherits Window {
-    in property <string> ui-font: "Segoe UI Variable Text";
+    in property <string> ui-font: "Segoe UI";
     default-font-family: root.ui-font;
     in property <string> heading: @tr("Add item");
     in property <string> placeholder;
@@ -2221,3 +2274,4 @@ export component PromptWindow inherits Window {
         }
     }
 }
+

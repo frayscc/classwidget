@@ -7,6 +7,10 @@ use slint::ComponentHandle;
 
 pub fn run(change: bool) -> Result<(), String> {
     let ui = SecurityWindow::new().map_err(|e| e.to_string())?;
+    let theme = vitrine_widgets::config::Config::load(&vitrine_widgets::paths::config_path())
+        .map(|c| c.management_theme.min(2))
+        .unwrap_or(0);
+    ui.set_theme(i32::from(theme));
     let status = security::request(Op::Status, None);
     let mode = if change {
         2

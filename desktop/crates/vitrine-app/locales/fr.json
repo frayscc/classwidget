@@ -8,10 +8,9 @@
   "menu.autostart": "Démarrer avec Windows",
   "menu.data_folder": "Ouvrir le dossier des données",
   "menu.get_more": "Trouver d'autres widgets",
-  "menu.quit": "Quitter Vitrine",
+  "menu.quit": "Quitter ClassWidget",
   "menu.widget_settings": "Paramètres du widget…",
   "menu.remove_widget": "Supprimer le widget",
-
   "edit.add_widget": "Ajouter un widget",
   "edit.done": "Terminé",
   "edit.hint": "Faites glisser les widgets pour les déplacer · faites glisser le point d'angle pour les redimensionner · Échap pour terminer",
@@ -22,8 +21,7 @@
   "edit.no_results": "Aucun widget ne correspond à « {query} »",
   "edit.no_widgets": "Aucun widget installé",
   "edit.no_favourites": "Ajoutez des widgets aux favoris dans le panneau de configuration pour les retrouver ici",
-
-  "status.not_running": "Vitrine n'est pas en cours d'exécution",
+  "status.not_running": "ClassWidget n'est pas en cours d'exécution",
   "status.saved": "Enregistré",
   "status.could_not_save": "Impossible d'enregistrer : {error}",
   "status.widget_removed": "Widget supprimé",
@@ -38,23 +36,18 @@
   "status.settings_reset": "Paramètres réinitialisés",
   "status.could_not_autostart": "Impossible de modifier le démarrage automatique : {error}",
   "status.hotkey_invalid": "Utilisez des touches de modification et une touche, par exemple Ctrl+Alt+V ou Win+Shift+F9.",
-
   "row.main_monitor": "Écran principal",
   "row.missing_package": "Package manquant : {id}",
   "row.version": "Version {version}",
   "row.widgets": "{n} widget|{n} widgets",
   "row.settings_subtitle": "{pack} · Les modifications s'appliquent immédiatement",
-
   "setting.error_number": "Entrez un nombre.",
   "setting.error_option": "Choisissez l'une des options.",
   "setting.error_invalid": "Cette valeur n'est pas valide.",
-
   "dialog.install_title": "Installer un package de widgets",
   "dialog.filter_packages": "Packages Vitrine",
   "dialog.filter_all": "Tous les fichiers",
-
   "language.system": "Par défaut de Windows",
-
   "gallery.all_packs": "Tous les packages",
   "gallery.favourites": "Favoris",
   "store.all_tags": "Tous",
@@ -91,7 +84,6 @@
   "perm.info": "Lit le nom de l'ordinateur, la version de Windows et la durée de fonctionnement",
   "perm.net": "Se connecte à {host}",
   "perm.used_by": "Utilisé par {widgets}",
-
   "panel.nav_my_widgets": "Mes widgets",
   "panel.nav_add_widgets": "Ajouter des widgets",
   "panel.nav_packages": "Packages",
@@ -113,9 +105,9 @@
   "panel.battery": "Économiser la batterie",
   "panel.battery_caption": "Actualise les widgets système moins souvent sur batterie.",
   "panel.hotkey": "Raccourci de modification de la disposition",
-  "panel.hotkey_caption": "Par exemple Ctrl+Alt+V. Prend effet au prochain démarrage de Vitrine.",
+  "panel.hotkey_caption": "Par exemple Ctrl+Alt+V. Prend effet au prochain démarrage de ClassWidget.",
   "panel.language": "Langue",
-  "panel.language_caption": "Utilisée par Vitrine et par les widgets compatibles.",
+  "panel.language_caption": "Utilisée par ClassWidget et par les widgets compatibles.",
   "panel.data_folder": "Dossier des données",
   "panel.data_folder_caption": "Disposition, paramètres, packages et journaux.",
   "panel.open": "Ouvrir",

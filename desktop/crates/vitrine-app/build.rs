@@ -21,7 +21,7 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=res");
     println!("cargo:rerun-if-changed=locales");
-    println!("cargo:rerun-if-changed=../../assets/icon/vitrine.ico");
+    println!("cargo:rerun-if-changed=../../assets/classwidget/classwidget.ico");
 }
 
 /// Turns the `panel.*` strings of `locales/<lang>.json` into the gettext

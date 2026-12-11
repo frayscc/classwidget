@@ -8,10 +8,9 @@
   "menu.autostart": "Запускать вместе с Windows",
   "menu.data_folder": "Открыть папку данных",
   "menu.get_more": "Другие мини-приложения",
-  "menu.quit": "Выйти из Vitrine",
+  "menu.quit": "Выйти из ClassWidget",
   "menu.widget_settings": "Параметры мини-приложения…",
   "menu.remove_widget": "Удалить мини-приложение",
-
   "edit.add_widget": "Добавить мини-приложение",
   "edit.done": "Готово",
   "edit.hint": "Перетаскивайте мини-приложения, чтобы переместить их · потяните точку в углу, чтобы изменить размер · Esc — завершить",
@@ -22,8 +21,7 @@
   "edit.no_results": "Нет мини-приложений по запросу «{query}»",
   "edit.no_widgets": "Нет установленных мини-приложений",
   "edit.no_favourites": "Добавьте мини-приложения в избранное в панели управления, чтобы найти их здесь",
-
-  "status.not_running": "Vitrine не запущен",
+  "status.not_running": "ClassWidget не запущен",
   "status.saved": "Сохранено",
   "status.could_not_save": "Не удалось сохранить: {error}",
   "status.widget_removed": "Мини-приложение удалено",
@@ -38,23 +36,18 @@
   "status.settings_reset": "Параметры сброшены",
   "status.could_not_autostart": "Не удалось изменить автозапуск: {error}",
   "status.hotkey_invalid": "Используйте клавиши-модификаторы и ещё одну клавишу, например Ctrl+Alt+V или Win+Shift+F9.",
-
   "row.main_monitor": "Основной дисплей",
   "row.missing_package": "Отсутствует пакет {id}",
   "row.version": "Версия {version}",
   "row.widgets": "{n} мини-приложение|{n} мини-приложения|{n} мини-приложений",
   "row.settings_subtitle": "{pack} · Изменения применяются сразу",
-
   "setting.error_number": "Введите число.",
   "setting.error_option": "Выберите один из вариантов.",
   "setting.error_invalid": "Недопустимое значение.",
-
   "dialog.install_title": "Установка пакета мини-приложений",
   "dialog.filter_packages": "Пакеты Vitrine",
   "dialog.filter_all": "Все файлы",
-
   "language.system": "Как в Windows",
-
   "gallery.all_packs": "Все пакеты",
   "gallery.favourites": "Избранное",
   "store.all_tags": "Все",
@@ -91,7 +84,6 @@
   "perm.info": "Читает имя компьютера, версию Windows и время работы",
   "perm.net": "Подключается к {host}",
   "perm.used_by": "Используется: {widgets}",
-
   "panel.nav_my_widgets": "Мои мини-приложения",
   "panel.nav_add_widgets": "Добавить мини-приложения",
   "panel.nav_packages": "Пакеты",
@@ -113,9 +105,9 @@
   "panel.battery": "Экономия заряда",
   "panel.battery_caption": "Реже обновлять системные мини-приложения при работе от батареи.",
   "panel.hotkey": "Сочетание клавиш для «Изменить макет»",
-  "panel.hotkey_caption": "Например, Ctrl+Alt+V. Вступит в силу при следующем запуске Vitrine.",
+  "panel.hotkey_caption": "Например, Ctrl+Alt+V. Вступит в силу при следующем запуске ClassWidget.",
   "panel.language": "Язык",
-  "panel.language_caption": "Используется Vitrine и совместимыми мини-приложениями.",
+  "panel.language_caption": "Используется ClassWidget и совместимыми мини-приложениями.",
   "panel.data_folder": "Папка данных",
   "panel.data_folder_caption": "Макет, параметры, пакеты и журналы.",
   "panel.open": "Открыть",

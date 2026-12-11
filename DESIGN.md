@@ -115,3 +115,10 @@ Vitrine使用DIP。物理像素约等于DIP × Windows缩放：100%为1倍、150
 课程JSON在Vitrine原生dataJson文本框导入、检查和微调，Ctrl+A/C复制文本即导出。此版本不要求Web编辑器；安装包不再附HTML，旧编辑器源码仅保留为历史兼容工具。原生schema没有自定义按钮、剪贴板/文件选择API；用户已确认以showAiPrompt开关临时展开可复制提示词，不假称一键复制。提示词遵循version=1、odd/even、1–5星期键、唯一节次、同日时间、日期例外和局部调课规则，存于独立AI-Schedule-Prompt.txt，不能作为dataJson保存。不开开关时不展示大段文本。
 
 课程列表容量必须使用实际可见标题/状态/进度/来源、真实行高/间距及表面内边距计算，禁止固定大块预留。先判断全部课程是否可在不显示提示时放下，仅真正放不下时再为增大提示预留空间。容量计算与视图尺寸共用schedule/src/layout.ts，防止改动顶部后留白误判。
+
+
+## Phase 06 全局品牌与双场景设计
+
+ClassWidget — A Desktop Widget Platform for Teachers。默认品牌强调色 Apple Blue（浅 #075BC8 / 深 #91C4FF），继承既有多彩语义色。独立模块化 C 图标位于 desktop/assets/classwidget，源和生成脚本纳入版本管理，不借用上游或 Apple 标志。
+
+本文件原有大字号、玻璃表面、24 DIP 卡片和 Classroom First 约束用于学生观看的教学 Widget；不把所有文字至少 20 DIP 的要求用于教师近距离管理界面。Desktop Management 的字体、间距、导航、控件、权限状态、响应布局以 [desktop/DESIGN.md](desktop/DESIGN.md) 为准。教学组件仍使用 shared/design-tokens.ts、theme、typography、surfaces、layout 和 colors；本阶段不修改其视觉或模型。

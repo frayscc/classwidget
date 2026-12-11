@@ -8,10 +8,9 @@
   "menu.autostart": "Windows 시작 시 실행",
   "menu.data_folder": "데이터 폴더 열기",
   "menu.get_more": "더 많은 위젯 받기",
-  "menu.quit": "Vitrine 종료",
+  "menu.quit": "ClassWidget 종료",
   "menu.widget_settings": "위젯 설정…",
   "menu.remove_widget": "위젯 제거",
-
   "edit.add_widget": "위젯 추가",
   "edit.done": "완료",
   "edit.hint": "위젯을 끌어서 이동 · 모서리 점을 끌어서 크기 조정 · Esc 키로 마침",
@@ -22,8 +21,7 @@
   "edit.no_results": "‘{query}’에 대한 검색 결과가 없습니다",
   "edit.no_widgets": "설치된 위젯이 없습니다",
   "edit.no_favourites": "제어판에서 위젯을 즐겨찾기에 추가하면 여기에서 찾을 수 있습니다",
-
-  "status.not_running": "Vitrine이 실행되고 있지 않습니다",
+  "status.not_running": "ClassWidget이 실행되고 있지 않습니다",
   "status.saved": "저장됨",
   "status.could_not_save": "저장할 수 없습니다: {error}",
   "status.widget_removed": "위젯이 제거됨",
@@ -38,23 +36,18 @@
   "status.settings_reset": "설정이 초기화됨",
   "status.could_not_autostart": "자동 시작 설정을 변경할 수 없습니다: {error}",
   "status.hotkey_invalid": "보조 키와 일반 키를 함께 사용하세요(예: Ctrl+Alt+V 또는 Win+Shift+F9).",
-
   "row.main_monitor": "주 디스플레이",
   "row.missing_package": "{id} 패키지 없음",
   "row.version": "버전 {version}",
   "row.widgets": "위젯 {n}개",
   "row.settings_subtitle": "{pack} · 변경 내용이 즉시 적용됩니다",
-
   "setting.error_number": "숫자를 입력하세요.",
   "setting.error_option": "옵션 중 하나를 선택하세요.",
   "setting.error_invalid": "올바른 값이 아닙니다.",
-
   "dialog.install_title": "위젯 패키지 설치",
   "dialog.filter_packages": "Vitrine 패키지",
   "dialog.filter_all": "모든 파일",
-
   "language.system": "Windows 기본값",
-
   "gallery.all_packs": "모든 패키지",
   "gallery.favourites": "즐겨찾기",
   "store.all_tags": "전체",
@@ -91,7 +84,6 @@
   "perm.info": "컴퓨터 이름, Windows 버전, 가동 시간을 읽습니다",
   "perm.net": "{host}에 연결합니다",
   "perm.used_by": "사용 위젯: {widgets}",
-
   "panel.nav_my_widgets": "내 위젯",
   "panel.nav_add_widgets": "위젯 추가",
   "panel.nav_packages": "패키지",
@@ -113,9 +105,9 @@
   "panel.battery": "배터리 절약",
   "panel.battery_caption": "배터리 사용 중에는 시스템 위젯을 덜 자주 업데이트합니다.",
   "panel.hotkey": "레이아웃 편집 바로 가기 키",
-  "panel.hotkey_caption": "예: Ctrl+Alt+V. 다음에 Vitrine을 시작할 때 적용됩니다.",
+  "panel.hotkey_caption": "예: Ctrl+Alt+V. 다음에 ClassWidget을 시작할 때 적용됩니다.",
   "panel.language": "언어",
-  "panel.language_caption": "Vitrine과 이를 지원하는 위젯에서 사용됩니다.",
+  "panel.language_caption": "ClassWidget과 이를 지원하는 위젯에서 사용됩니다.",
   "panel.data_folder": "데이터 폴더",
   "panel.data_folder_caption": "레이아웃, 설정, 패키지 및 로그.",
   "panel.open": "열기",

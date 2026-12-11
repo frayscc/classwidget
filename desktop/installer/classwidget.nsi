@@ -1,0 +1,98 @@
+; ClassWidget per-user installation; keeps the Phase 05 private profile unchanged.
+Unicode true
+!include "MUI2.nsh"
+!ifndef SOURCE_DIR
+!define SOURCE_DIR "..\dist\ClassWidget"
+!endif
+!ifndef OUTPUT_DIR
+!define OUTPUT_DIR "..\dist"
+!endif
+Name "ClassWidget"
+OutFile "${OUTPUT_DIR}\ClassWidget-0.3.0-Setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\ClassWidget"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+VIProductVersion "0.3.0.0"
+VIAddVersionKey "ProductName" "ClassWidget"
+VIAddVersionKey "FileDescription" "ClassWidget installer"
+VIAddVersionKey "FileVersion" "0.3.0"
+VIAddVersionKey "LegalCopyright" "ClassWidget contributors; based on Vitrine (MIT)"
+!define MUI_ICON "..\assets\classwidget\classwidget.ico"
+!define MUI_UNICON "..\assets\classwidget\classwidget.ico"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "..\LICENSE"
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\ClassWidget.exe"
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+Function .onInit
+  FindWindow $0 "ClassWidgetDesktopHost"
+  StrCmp $0 0 done
+  MessageBox MB_OK "请先管理员解锁并正常退出 ClassWidget，再安装或更新。"
+  Abort
+  done:
+FunctionEnd
+Section
+  SetOutPath "$INSTDIR"
+  File "${SOURCE_DIR}\ClassWidget.exe"
+  File "${SOURCE_DIR}\LICENSE-Vitrine.txt"
+  File "${SOURCE_DIR}\LICENSE-ClassWidget.txt"
+  File "${SOURCE_DIR}\README-使用说明.txt"
+  File "${SOURCE_DIR}\start-classwidget.ps1"
+  File "${SOURCE_DIR}\恢复管理员密码.ps1"
+  SetOutPath "$INSTDIR\packs"
+  File "${SOURCE_DIR}\packs\*.vitrine"
+  SetOutPath "$INSTDIR"
+  CreateDirectory "$SMPROGRAMS\ClassWidget"
+  CreateShortcut "$SMPROGRAMS\ClassWidget\ClassWidget.lnk" "$INSTDIR\ClassWidget.exe"
+  CreateShortcut "$SMPROGRAMS\ClassWidget\卸载 ClassWidget.lnk" "$INSTDIR\Uninstall.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayName" "ClassWidget"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayVersion" "0.3.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "Publisher" "ClassWidget"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayIcon" "$INSTDIR\ClassWidget.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "NoRepair" 1
+  ; Preserve the user's current autostart choice and update only our own value.
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ClassWidgetDesktop"
+  StrCmp $0 "" no_autostart
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ClassWidgetDesktop" '"$INSTDIR\ClassWidget.exe" --background'
+  no_autostart:
+SectionEnd
+Function un.onInit
+  FindWindow $0 "ClassWidgetDesktopHost"
+  StrCmp $0 0 done
+  MessageBox MB_OK "请先管理员解锁并正常退出 ClassWidget，再卸载。课表和密码将保留。"
+  Abort
+  done:
+FunctionEnd
+Section "Uninstall"
+  Delete "$SMPROGRAMS\ClassWidget\ClassWidget.lnk"
+  Delete "$SMPROGRAMS\ClassWidget\卸载 ClassWidget.lnk"
+  RMDir "$SMPROGRAMS\ClassWidget"
+  Delete "$INSTDIR\ClassWidget.exe"
+  Delete "$INSTDIR\LICENSE-Vitrine.txt"
+  Delete "$INSTDIR\LICENSE-ClassWidget.txt"
+  Delete "$INSTDIR\README-使用说明.txt"
+  Delete "$INSTDIR\start-classwidget.ps1"
+  Delete "$INSTDIR\恢复管理员密码.ps1"
+  Delete "$INSTDIR\packs\school-calendar-0.2.2.vitrine"
+  Delete "$INSTDIR\packs\countdown-0.2.2.vitrine"
+  Delete "$INSTDIR\packs\schedule-0.2.4.vitrine"
+  RMDir "$INSTDIR\packs"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ClassWidgetDesktop"
+  StrCmp $0 '"$INSTDIR\ClassWidget.exe" --background' 0 keep_autostart
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ClassWidgetDesktop"
+  keep_autostart:
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget"
+  ; Never delete any user profile, original Vitrine or Phase 05 installation.
+SectionEnd

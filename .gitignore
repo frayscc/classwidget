@@ -18,7 +18,7 @@ desktop/target/
 desktop/target-*/
 desktop/dist/
 desktop/*.exe
-.local/desktop/
+.local/
 desktop/.env
 desktop/.env.*
 

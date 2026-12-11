@@ -23,5 +23,5 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cargo toolchain is unavailable.' }
     & $cargoExecutable build --release --locked -p vitrine-app
     if ($LASTEXITCODE -ne 0) { throw "Desktop build failed ($LASTEXITCODE)." }
-    Write-Host 'Built desktop/target/release/vitrine.exe. The program has not been started.'
+    Write-Host 'Built desktop/target/release/classwidget.exe. The program has not been started.'
 } finally { Pop-Location }

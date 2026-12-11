@@ -501,9 +501,20 @@ pub fn watch_management_windows() -> ManagementWatch {
                 ) -> windows::core::BOOL {
                     use windows::Win32::{
                         Foundation::{LPARAM, WPARAM},
-                        UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE},
+                        UI::WindowsAndMessaging::{
+                            GWL_STYLE, GetWindowLongPtrW, IsWindowVisible, PostMessageW, WM_CLOSE,
+                            WS_CAPTION,
+                        },
                     };
-                    let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                    // Do not destroy winit's hidden event target or our bridge:
+                    // doing so can strand the event loop before its expiry timer runs.
+                    if unsafe { IsWindowVisible(window).as_bool() }
+                        && unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32 & WS_CAPTION.0
+                            != 0
+                    {
+                        let _ =
+                            unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                    }
                     windows::core::BOOL(1)
                 }
                 let _ = unsafe {
@@ -513,6 +524,7 @@ pub fn watch_management_windows() -> ManagementWatch {
                         windows::Win32::Foundation::LPARAM(0),
                     )
                 };
+                let _ = slint::quit_event_loop();
                 break;
             }
         }
