@@ -174,11 +174,12 @@ impl State {
 
     /// Re-reads, changes and saves the layout, then tells Vitrine.
     fn update_layout(&mut self, f: impl FnOnce(&mut Layout)) -> Result<(), String> {
+        if !crate::security::client_alive() {
+            return Err("管理会话已失效".into());
+        }
         self.reload_layout();
         f(&mut self.layout);
-        self.layout
-            .save(&paths::layout_path())
-            .map_err(|e| e.to_string())?;
+        crate::security::mutate(crate::security::Op::SaveLayout(self.layout.clone()))?;
         self.layout_stamp = layout_stamp();
         notify();
         Ok(())
@@ -574,7 +575,9 @@ fn rebuild_gallery(ui: &PanelWindow, st: &mut State) {
 }
 
 fn save_prefs(st: &State) {
-    if let Err(e) = st.gallery.prefs.save(&paths::gallery_path()) {
+    if let Err(e) =
+        crate::security::mutate(crate::security::Op::SaveGallery(st.gallery.prefs.clone()))
+    {
         log::warn!("gallery.json: {e}");
     }
 }
@@ -1116,6 +1119,9 @@ thread_local! {
 /// Runs `f` on the UI thread with the panel and its state.
 fn on_ui(f: impl FnOnce(&PanelWindow, &mut State) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || {
+        if !crate::security::client_alive() {
+            return;
+        }
         PANEL.with(|p| {
             if let Some((weak, st)) = &*p.borrow()
                 && let Some(ui) = weak.upgrade()
@@ -1732,6 +1738,8 @@ fn navigate(ui: &PanelWindow, st: &mut State, page: Option<&str>, instance: Opti
 }
 
 pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String> {
+    crate::security::bind_client()?;
+    let _security_watch = crate::security::watch_management_windows();
     let req = crate::bridge::Request {
         page: page.clone(),
         instance: instance.clone(),
@@ -1785,11 +1793,18 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
 
     let weak = ui.as_weak();
     macro_rules! with {
-        (|$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
+        (@poll |$ui:ident, $st:ident| $body:block) => { with!(@guard false, |$ui, $st| $body) };
+        (|$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {
+            with!(@guard true, |$ui, $st $(, $arg : $ty)*| $body)
+        };
+        (@guard $activity:expr, |$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             let weak = weak.clone();
             let st = st.clone();
             move |$($arg: $ty),*| {
                 let Some($ui) = weak.upgrade() else { return };
+                if !crate::security::client_alive() || ($activity && crate::security::mutate(crate::security::Op::Activity).is_err()) {
+                    let _=$ui.hide(); let _=slint::quit_event_loop(); return;
+                }
                 let mut guard = st.borrow_mut();
                 let $st: &mut State = &mut guard;
                 $body
@@ -1856,8 +1871,8 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     }));
     ui.on_uninstall(with!(|ui, st, id: SharedString| {
         let id = id.to_string();
-        match package::uninstall(&id, &paths::packages_dir()) {
-            Ok(()) => {
+        match crate::security::mutate(crate::security::Op::Uninstall(id.to_string())) {
+            Ok(_) => {
                 let _ = st.update_layout(|l| l.instances.retain(|i| i.package != id));
                 st.rescan();
                 ui.set_status(s(t("status.uninstalled")));
@@ -1871,7 +1886,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     }));
     ui.on_install_file(with!(|ui, st| {
         let Some(path) = pick_package() else { return };
-        match package::install(&path, &paths::packages_dir()) {
+        match install_managed(&path) {
             Ok(p) => {
                 let mut m = p.manifest.clone();
                 m.localize(i18n::language());
@@ -1883,10 +1898,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
                 notify();
                 ui.set_page(1);
             }
-            Err(e) => ui.set_status(s(tf(
-                "status.could_not_install",
-                &[("error", &i18n::package_error(&e))],
-            ))),
+            Err(e) => ui.set_status(s(tf("status.could_not_install", &[("error", &e)]))),
         }
         refresh(&ui, st);
     }));
@@ -1935,18 +1947,18 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         ui.set_status(s(t("status.settings_reset")));
     }));
     ui.on_set_autostart(with!(|ui, st, on: bool| {
-        if let Err(e) = shellapi::set_autostart(on) {
+        if let Err(e) = crate::security::mutate(crate::security::Op::Autostart(on)) {
             ui.set_status(s(tf(
                 "status.could_not_autostart",
                 &[("error", &e.to_string())],
             )));
         }
         st.config.start_with_windows = on;
-        let _ = st.config.save(&paths::config_path());
+        let _ = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()));
     }));
     ui.on_set_slow_on_battery(with!(|ui, st, on: bool| {
         st.config.pause_on_battery_saver = on;
-        let _ = st.config.save(&paths::config_path());
+        let _ = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()));
         notify();
         ui.set_status(s(t("status.saved")));
     }));
@@ -1958,7 +1970,8 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
                 .map_or(i18n::SYSTEM, |(c, _)| *c),
         };
         st.config.language = Some(code.to_string());
-        if let Err(e) = st.config.save(&paths::config_path()) {
+        if let Err(e) = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()))
+        {
             ui.set_status(s(tf("status.could_not_save", &[("error", &e.to_string())])));
         }
         // The panel switches now; Vitrine on reload.
@@ -1987,7 +2000,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         if runtime::parse_hotkey(&text).is_some() {
             ui.set_hotkey_error(s(""));
             st.config.edit_hotkey = text.trim().to_string();
-            let _ = st.config.save(&paths::config_path());
+            let _ = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()));
         } else {
             ui.set_hotkey_error(s(t("status.hotkey_invalid")));
         }
@@ -2063,16 +2076,21 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         }
     }));
 
+    ui.on_security_change(|| crate::security::show_dialog(true));
+    ui.on_security_lock(|| {
+        let _ = crate::security::mutate(crate::security::Op::Lock);
+    });
+
     // Follow layout changes made elsewhere (edit mode, the tray menu).
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
-        with!(|ui, st| {
+        with!(@poll |poll_ui, st| {
             if layout_stamp() != st.layout_stamp {
                 st.reload_layout();
                 st.rescan();
-                refresh(&ui, st);
+                refresh(&poll_ui, st);
             }
         }),
     );
@@ -2099,6 +2117,14 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         ui.set_mica(mica);
     });
     ui.run().map_err(|e| e.to_string())
+}
+
+fn install_managed(path: &std::path::Path) -> Result<InstalledPackage, String> {
+    let id = crate::security::mutate(crate::security::Op::Install(
+        path.to_string_lossy().into_owned(),
+    ))?;
+    let id = id["id"].as_str().ok_or("无效安装结果")?;
+    package::open_dir(&paths::packages_dir().join(id)).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

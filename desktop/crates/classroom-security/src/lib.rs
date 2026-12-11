@@ -4,7 +4,7 @@ use argon2::{
     Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version,
     password_hash::SaltString,
 };
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use std::time::{Duration, Instant};
 /// Use for owned native-dialog and IPC password buffers so they are cleared on drop.
 pub use zeroize::Zeroizing;
@@ -52,6 +52,18 @@ pub enum Error {
 /// An opaque, process-local generation. Never stored with configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Session(u64);
+impl Session {
+    /// Wire generation, meaningful only within one authenticated authority epoch.
+    pub fn id(self) -> u64 {
+        self.0
+    }
+    pub fn from_id(id: u64) -> Self {
+        Self(id)
+    }
+}
+pub fn random_nonce() -> String {
+    SaltString::generate(&mut OsRng).to_string()
+}
 
 pub struct SecurityManager<C: Clock> {
     clock: C,
@@ -116,7 +128,9 @@ impl<C: Clock> SecurityManager<C> {
             clock,
             credential,
             session: None,
-            generation: 0,
+            // Different authority launches must not reuse generation 1. Keep
+            // the random origin exactly representable by native/JSON clients.
+            generation: OsRng.next_u64() & ((1_u64 << 48) - 1),
             failures: 0,
             retry_at: Duration::ZERO,
         })
@@ -124,6 +138,10 @@ impl<C: Clock> SecurityManager<C> {
 
     pub fn configured(&self) -> bool {
         self.credential.is_some()
+    }
+    pub fn current_session(&mut self) -> Option<Session> {
+        self.state();
+        self.session.map(|(session, _)| session)
     }
 
     pub fn state(&mut self) -> State {

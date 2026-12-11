@@ -164,6 +164,18 @@ fn load_and_verify(dir: &Path) -> Result<PackageManifest> {
 /// Installs a `.vitrine` archive into `packages_dir/<manifest id>/`,
 /// replacing any previous version.
 pub fn install(archive: &Path, packages_dir: &Path) -> Result<InstalledPackage> {
+    prepare_install(archive, packages_dir)?.commit()
+}
+
+/// Staging is not a committed package mutation. The authority rechecks the
+/// initiating session AFTER extraction and BEFORE commit.
+pub struct PreparedInstall {
+    tmp: TempDir,
+    manifest: PackageManifest,
+    target: PathBuf,
+}
+
+pub fn prepare_install(archive: &Path, packages_dir: &Path) -> Result<PreparedInstall> {
     std::fs::create_dir_all(packages_dir)?;
     let tmp = TempDir(packages_dir.join(format!(".install-{}", unique_suffix())));
     std::fs::create_dir(&tmp.0)?;
@@ -173,22 +185,38 @@ pub fn install(archive: &Path, packages_dir: &Path) -> Result<InstalledPackage> 
     manifest.check_engine(ENGINE_VERSION)?;
 
     let target = packages_dir.join(&manifest.id);
-    if target.exists() {
-        let old = TempDir(packages_dir.join(format!(".old-{}", unique_suffix())));
-        std::fs::rename(&target, &old.0)?;
-        if let Err(e) = std::fs::rename(&tmp.0, &target) {
-            let _ = std::fs::rename(&old.0, &target); // roll back
-            return Err(e.into());
-        }
-        // `old` is removed on drop.
-    } else {
-        std::fs::rename(&tmp.0, &target)?;
-    }
-    // `tmp` no longer exists; its Drop is a harmless no-op.
-    Ok(InstalledPackage {
+    Ok(PreparedInstall {
+        tmp,
         manifest,
-        dir: target,
+        target,
     })
+}
+
+impl PreparedInstall {
+    pub fn commit(self) -> Result<InstalledPackage> {
+        let Self {
+            tmp,
+            manifest,
+            target,
+        } = self;
+        let packages_dir = target.parent().expect("package directory");
+        if target.exists() {
+            let old = TempDir(packages_dir.join(format!(".old-{}", unique_suffix())));
+            std::fs::rename(&target, &old.0)?;
+            if let Err(e) = std::fs::rename(&tmp.0, &target) {
+                let _ = std::fs::rename(&old.0, &target); // roll back
+                return Err(e.into());
+            }
+            // `old` is removed on drop.
+        } else {
+            std::fs::rename(&tmp.0, &target)?;
+        }
+        // `tmp` no longer exists; its Drop is a harmless no-op.
+        Ok(InstalledPackage {
+            manifest,
+            dir: target,
+        })
+    }
 }
 
 /// Reads the manifest inside a `.vitrine` archive without extracting it.

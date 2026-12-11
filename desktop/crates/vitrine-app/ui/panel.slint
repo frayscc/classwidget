@@ -1007,7 +1007,7 @@ component SectionTitle inherits Text {
 }
 
 export component PanelWindow inherits Window {
-    title: "Vitrine";
+    title: "ClassWidget Desktop · 管理";
     icon: @image-url("../../../assets/icon/png/vitrine-32.png");
     preferred-width: 980px;
     preferred-height: 680px;
@@ -1088,6 +1088,8 @@ export component PanelWindow inherits Window {
     callback set-language(int);
     callback open-folder();
     callback edit-layout();
+    callback security-change();
+    callback security-lock();
 
     // Gallery search and filters; Rust recomputes the results on filter-changed.
     in-out property <string> gallery-query;
@@ -1533,6 +1535,16 @@ export component PanelWindow inherits Window {
                 Page {
                     active: root.page == 3;
                     PageTitle { text: @tr("General"); }
+                    VerticalLayout {
+                        spacing: 12px;
+                        Text { text: "安全"; font-size: 20px; font-weight: 600; }
+                        Text { text: "管理操作空闲 5 分钟后自动锁定"; font-size: 20px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Button { text: "修改管理员密码"; clicked => { root.security-change(); } }
+                            Button { text: "立即锁定"; clicked => { root.security-lock(); } }
+                        }
+                    }
                     Rectangle { height: 8px; }
                     Card {
                         height: 68px;
@@ -2094,6 +2106,69 @@ export component PanelWindow inherits Window {
 }
 
 // A one-line text prompt for widgets (they never get keyboard focus).
+export component SecurityWindow inherits Window {
+    in-out property <int> mode: 0;
+    in-out property <string> password;
+    in-out property <string> confirmation;
+    in-out property <string> old-password;
+    in-out property <string> error;
+    in-out property <bool> blocked;
+    private property <bool> reveal: false;
+    private property <string> heading: root.mode == 1 ? "设置管理员密码" : root.mode == 2 ? "修改管理员密码" : "管理员解锁";
+    callback submit();
+    callback cancelled();
+    title: "ClassWidget · " + root.heading;
+    default-font-family: "Microsoft YaHei UI";
+    default-font-size: 20px;
+    preferred-width: 500px;
+    always-on-top: true;
+    forward-focus: password-input;
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.cancelled(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Image { source: @image-url("../res/classroom-lock.svg"); width: 40px; height: 40px; }
+            Text { text: root.heading; color: Palette.foreground; font-size: 24px; font-weight: 600; }
+            if root.mode == 1: Text { text: "使用至少 8 字节的密码"; color: Palette.foreground; wrap: word-wrap; }
+            if root.mode == 2: LineEdit {
+                placeholder-text: "旧密码";
+                text <=> root.old-password;
+                input-type: root.reveal ? InputType.text : InputType.password;
+                accepted(t) => { if !root.blocked { root.submit(); } }
+            }
+            password-input := LineEdit {
+                placeholder-text: root.mode == 0 ? "管理员密码" : "新密码";
+                text <=> root.password;
+                input-type: root.reveal ? InputType.text : InputType.password;
+                accepted(t) => { if !root.blocked { root.submit(); } }
+            }
+            if root.mode != 0: LineEdit {
+                placeholder-text: "再次输入新密码";
+                text <=> root.confirmation;
+                input-type: root.reveal ? InputType.text : InputType.password;
+                accepted(t) => { if !root.blocked { root.submit(); } }
+            }
+            Switch { text: "显示密码"; checked <=> root.reveal; }
+            if root.error != "": Text { text: root.error; color: Palette.foreground; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 12px;
+                Button { text: "取消"; clicked => { root.cancelled(); } }
+                Button {
+                    text: root.mode == 0 ? "解锁" : "保存密码";
+                    enabled: !root.blocked;
+                    primary: true;
+                    clicked => { root.submit(); }
+                }
+            }
+        }
+    }
+}
+
 export component PromptWindow inherits Window {
     in property <string> ui-font: "Segoe UI Variable Text";
     default-font-family: root.ui-font;

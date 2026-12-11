@@ -374,8 +374,13 @@ pub fn install_bytes(
     let mut f = std::fs::File::create(&file).map_err(|e| e.to_string())?;
     f.write_all(bytes).map_err(|e| e.to_string())?;
     drop(f);
-    let result = vitrine_widgets::package::install(&file, packages_dir)
-        .map_err(|e| crate::i18n::package_error(&e));
+    let result = crate::security::mutate(crate::security::Op::Install(
+        file.to_string_lossy().into_owned(),
+    ))
+    .and_then(|value| {
+        let id = value["id"].as_str().ok_or("无效安装结果")?;
+        vitrine_widgets::package::open_dir(&packages_dir.join(id)).map_err(|e| e.to_string())
+    });
     let _ = std::fs::remove_file(&file);
     let installed = result?;
     if installed.manifest.id != pack.id {

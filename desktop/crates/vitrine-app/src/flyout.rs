@@ -1031,7 +1031,12 @@ pub fn show(
     let mut armed = !buttons_down();
     let mut quit = None;
     let mut outside = false;
+    let security_epoch = crate::security::epoch();
     while menu.result.is_none() {
+        if security_epoch != crate::security::epoch() {
+            menu.result = Some(None);
+            break;
+        }
         let mut msg = MSG::default();
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {

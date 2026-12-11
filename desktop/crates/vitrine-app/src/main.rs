@@ -18,6 +18,8 @@ mod power;
 mod prompt;
 mod runtime;
 mod search;
+mod security;
+mod security_ui;
 mod sheet;
 mod shellapi;
 mod store;
@@ -71,6 +73,10 @@ pub fn open_panel_page(page: &str) {
 }
 
 fn spawn_panel(args: Option<[&str; 2]>) {
+    if !security::is_unlocked() {
+        security::show_dialog(false);
+        return;
+    }
     // A panel is already open: switch it to the request and bring it forward.
     let req = match args {
         Some(["--page", p]) => bridge::Request {
@@ -105,34 +111,36 @@ fn single_instance() -> bool {
     use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Threading::CreateMutexW;
     unsafe {
-        let handle = CreateMutexW(None, true, windows::core::w!("Local\\Vitrine.Singleton"));
+        let handle = CreateMutexW(
+            None,
+            true,
+            windows::core::w!("Local\\ClassWidgetDesktop.Singleton"),
+        );
         // Leaked on purpose: the mutex lives as long as the process.
         handle.is_ok() && GetLastError() != ERROR_ALREADY_EXISTS
     }
 }
 
 fn install(path: &str) -> i32 {
-    match vitrine_widgets::package::install(
-        std::path::Path::new(path),
-        &vitrine_widgets::paths::packages_dir(),
-    ) {
-        Ok(p) => {
-            println!(
-                "installed {} {} ({} widgets)",
-                p.manifest.id,
-                p.manifest.version,
-                p.manifest.widgets.len()
-            );
+    let path = std::fs::canonicalize(path)
+        .map(|p| strip_verbatim(&p))
+        .unwrap_or_else(|_| PathBuf::from(path));
+    if let Err(e) = security::bind_client() {
+        eprintln!("{e}");
+        return 1;
+    }
+    match security::mutate(security::Op::Install(path.to_string_lossy().into_owned())) {
+        Ok(value) => {
+            println!("installed {}", value["id"]);
             runtime::notify_reload();
             0
         }
         Err(e) => {
-            eprintln!("error: {}", i18n::package_error(&e));
+            eprintln!("error: {e}");
             1
         }
     }
 }
-
 /// What the command line asks for.
 #[derive(Debug, PartialEq)]
 enum Cmd {
@@ -236,13 +244,20 @@ fn strip_verbatim(p: &std::path::Path) -> PathBuf {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--security") {
+        let _ = security_ui::run(args.iter().any(|a| a == "--change-password"));
+        return;
+    }
     let config = vitrine_widgets::config::Config::load(&vitrine_widgets::paths::config_path())
         .unwrap_or_default();
     i18n::init(config.language.as_deref());
     match parse_args(&args) {
         Cmd::Version => {
             attach_console();
-            println!("vitrine {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "ClassWidget Desktop · Classroom Lock test 1 (Vitrine {})",
+                env!("CARGO_PKG_VERSION")
+            );
         }
         Cmd::Help => {
             attach_console();
@@ -261,6 +276,11 @@ fn main() {
             std::process::exit(install(&path));
         }
         Cmd::Send(cmd) => {
+            if let Err(e) = security::bind_client() {
+                attach_console();
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
             if !runtime::send_command(cmd) {
                 attach_console();
                 eprintln!("Vitrine is not running");
@@ -268,12 +288,19 @@ fn main() {
             }
         }
         Cmd::Prompt { options, at } => {
+            if security::bind_client().is_err() {
+                return;
+            }
             if let Err(e) = prompt::run(&options, at) {
                 eprintln!("prompt: {e}");
                 std::process::exit(1);
             }
         }
         Cmd::Panel { instance, page } => {
+            if security::bind_client().is_err() {
+                let _ = security_ui::run(false);
+                return;
+            }
             logger::init_file();
             if let Err(e) = panel::run(instance, page) {
                 log::error!("control panel: {e}");
@@ -282,28 +309,20 @@ fn main() {
         }
         Cmd::Dev(dir) => {
             attach_console();
-            logger::init_stderr();
-            let dir = dir
-                .canonicalize()
-                .map(|p| strip_verbatim(&p))
-                .unwrap_or(dir);
-            if let Err(e) = vitrine_widgets::package::open_dir(&dir) {
-                eprintln!("error: {}: {e}", dir.display());
+            if let Err(e) = security::bind_client().and_then(|_| {
+                security::mutate(security::Op::DevPath(
+                    std::fs::canonicalize(&dir)
+                        .map(|p| strip_verbatim(&p))
+                        .unwrap_or(dir)
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
+                .map(|_| ())
+            }) {
+                eprintln!("{e}");
                 std::process::exit(1);
             }
-            if !single_instance() {
-                eprintln!("Vitrine is already running: quit it first (vitrine --quit)");
-                std::process::exit(1);
-            }
-            let _ = runtime::DEV_DIR.set(dir.clone());
-            println!(
-                "dev mode: {} (Ctrl+C or `vitrine --quit` to stop)",
-                dir.display()
-            );
-            if let Err(e) = runtime::run() {
-                eprintln!("fatal: {e}");
-                std::process::exit(1);
-            }
+            runtime::notify_reload();
         }
         Cmd::Run => {
             logger::init_file();

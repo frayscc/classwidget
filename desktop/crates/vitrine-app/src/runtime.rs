@@ -45,14 +45,15 @@ use crate::i18n::t;
 use crate::instance::{Effect, WidgetInstance};
 use crate::shellapi::{self, Item, Tray};
 
-pub const HOST_CLASS: PCWSTR = w!("VitrineHost");
+pub const HOST_CLASS: PCWSTR = w!("ClassWidgetDesktopHost");
 const WIDGET_CLASS: PCWSTR = w!("VitrineWidget");
 /// Broadcast-free reload request: posted to the host window by `vitrine install`
 /// and the control panel after they change packages, layout or settings.
-pub const RELOAD_MESSAGE: PCWSTR = w!("Vitrine.Reload");
+pub const RELOAD_MESSAGE: PCWSTR = w!("ClassWidgetDesktop.Reload");
 /// Runs a menu command (`wparam` = command id) in the running instance.
-pub const COMMAND_MESSAGE: PCWSTR = w!("Vitrine.Command");
+pub const COMMAND_MESSAGE: PCWSTR = w!("ClassWidgetDesktop.Command");
 const HOTKEY_EDIT: i32 = 1;
+pub static EDITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const WM_APP_WAKE: u32 = WM_APP + 1;
 const WM_APP_TRAY: u32 = WM_APP + 2;
@@ -98,7 +99,7 @@ pub enum HostMsg {
     TaskbarCreated,
     DisplayChanged,
     Reload,
-    Command(u32),
+    CommandRequest(u32, Option<u64>),
     SessionLocked(bool),
     DisplayOn(bool),
     AppearanceChanged,
@@ -122,6 +123,7 @@ enum Event {
     Prompt {
         instance: String,
         payload: String,
+        epoch: u64,
     },
     System(Value),
 }
@@ -252,6 +254,7 @@ pub struct Runtime {
     wallpaper_timer: bool,
     /// Widget count at the last backdrop sweep.
     swept_count: usize,
+    admin_epoch: Option<u64>,
 }
 
 fn storage_path(instance: &str) -> PathBuf {
@@ -327,6 +330,7 @@ impl Runtime {
             backdrops: BackdropCache::new(),
             wallpaper_timer: false,
             swept_count: 0,
+            admin_epoch: None,
         })
     }
 
@@ -343,6 +347,9 @@ impl Runtime {
 
     /// Installs packs shipped next to the executable (`packs\*.vitrine`) once per file.
     fn install_bundled(&self) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
         let Some(dir) = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.join("packs")))
@@ -368,15 +375,23 @@ impl Runtime {
             if seen.get(&name).and_then(Value::as_u64) == Some(stamp) {
                 continue;
             }
-            // Never replace a newer copy (e.g. one updated from the Store).
-            match package::install_unless_older(&path, &paths::packages_dir()) {
-                Ok(Some(p)) => log::info!(
-                    "installed bundled pack {} {}",
-                    p.manifest.id,
-                    p.manifest.version
-                ),
-                Ok(None) => log::info!("bundled pack {name}: a same or newer version is installed"),
-                Err(e) => log::error!("bundled pack {name}: {e}"),
+            // Stage/commit through the same authority as file and Store installs.
+            let skip = package::read_archive_manifest(&path).ok().is_some_and(|m| {
+                self.packages.iter().any(|p| {
+                    p.manifest.id == m.id
+                        && vitrine_widgets::manifest::compare_versions(
+                            &p.manifest.version,
+                            &m.version,
+                        ) != std::cmp::Ordering::Less
+                })
+            });
+            if !skip
+                && let Err(e) = crate::security::local_mutate(crate::security::Op::Install(
+                    path.to_string_lossy().into_owned(),
+                ))
+            {
+                log::warn!("bundled install denied or failed: {e}");
+                continue;
             }
             seen.insert(name, stamp.into());
             changed = true;
@@ -401,6 +416,42 @@ impl Runtime {
 
     /// First run: a clock and a system monitor in the top-right corner.
     fn seed_layout(&mut self) {
+        let _transaction = crate::security::transaction();
+        if !crate::security::is_unlocked() {
+            return;
+        }
+        let classroom = [
+            (
+                "dev.classwidget.school-calendar",
+                "school-calendar",
+                0,
+                4,
+                2,
+            ),
+            ("dev.classwidget.countdown", "countdown", 4, 4, 2),
+            ("dev.classwidget.schedule", "schedule", 8, 6, 14),
+        ];
+        for (package, widget, x, w, h) in classroom {
+            if self
+                .package(package)
+                .is_some_and(|p| p.widget(widget).is_some())
+            {
+                self.layout.instances.push(Instance {
+                    id: vitrine_widgets::layout::new_instance_id(),
+                    package: package.into(),
+                    widget: widget.into(),
+                    monitor: "primary".into(),
+                    x,
+                    y: 0,
+                    w,
+                    h,
+                    settings: Map::new(),
+                });
+            }
+        }
+        if !self.layout.instances.is_empty() {
+            return;
+        }
         let Some(g) = self.primary_geometry() else {
             return;
         };
@@ -441,7 +492,12 @@ impl Runtime {
     }
 
     pub(crate) fn save_layout(&self) {
-        if let Err(e) = self.layout.save(&paths::layout_path()) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
+        if let Err(e) =
+            crate::security::local_mutate(crate::security::Op::SaveLayout(self.layout.clone()))
+        {
             log::error!("saving layout: {e}");
         }
     }
@@ -523,6 +579,10 @@ impl Runtime {
 
     /// Dev mode: every widget of the dev package gets an instance if it has none.
     fn place_dev_widgets(&mut self) {
+        let _transaction = crate::security::transaction();
+        if !crate::security::is_unlocked() {
+            return;
+        }
         let Some(dir) = DEV_DIR.get() else { return };
         let Some(dev) = self.packages.iter().find(|p| p.dir == *dir).cloned() else {
             return;
@@ -724,7 +784,7 @@ impl Runtime {
                     rect: l.screen,
                 })
                 .collect();
-            r.suspended = self.edit.is_some();
+            r.suspended = self.edit.is_some() || !crate::security::is_unlocked();
         }
     }
 
@@ -773,13 +833,28 @@ impl Runtime {
 
     /// Handles queued work, runs scripts and paints. Returns how long the loop may sleep.
     fn tick(&mut self) -> u32 {
+        let epoch = crate::security::epoch();
+        if epoch != self.admin_epoch {
+            self.cancel_admin_edit();
+            self.admin_epoch = epoch;
+            if epoch.is_some() {
+                self.install_bundled();
+                self.reload();
+            }
+        }
+        if !crate::security::is_unlocked() {
+            self.cancel_admin_edit();
+        }
+        self.update_routing();
         while let Some(msg) = INBOX.with_borrow_mut(|q| q.pop_front()) {
+            EDITING.store(self.edit.is_some(), std::sync::atomic::Ordering::Relaxed);
             self.handle(msg);
             if self.quit {
                 return 0;
             }
         }
         let mut plan_changed = false;
+        EDITING.store(self.edit.is_some(), std::sync::atomic::Ordering::Relaxed);
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Fetch { instance, payload } => {
@@ -793,7 +868,14 @@ impl Runtime {
                     }
                     self.sheet_previews.insert(key, (w, h, bgra));
                 }
-                Event::Prompt { instance, payload } => {
+                Event::Prompt {
+                    instance,
+                    payload,
+                    epoch,
+                } => {
+                    if crate::security::epoch() != Some(epoch) {
+                        continue;
+                    }
                     if let Some(l) = self.widgets.iter_mut().find(|l| l.entry.id == instance) {
                         l.inst.deliver("prompt", &payload);
                         l.force_paint = true;
@@ -821,7 +903,7 @@ impl Runtime {
         }
 
         let paused = self.paused();
-        let mut timeout = u32::MAX;
+        let mut timeout = 250;
         let host_id = self.host.0 as isize;
         let now_i = Instant::now();
         self.dying.retain_mut(|(live, deadline)| {
@@ -898,11 +980,17 @@ impl Runtime {
                         }
                     }
                     Effect::OpenUrl(url) => {
+                        if !crate::security::is_unlocked() {
+                            continue;
+                        }
                         if url.starts_with("https://") || url.starts_with("http://") {
                             shellapi::open(&url);
                         }
                     }
                     Effect::Prompt { id, options } => {
+                        let Some(epoch) = crate::security::epoch() else {
+                            continue;
+                        };
                         let tx = self.tx.clone();
                         let instance = live.entry.id.clone();
                         let at = (live.screen.left, live.screen.bottom + 8);
@@ -910,7 +998,14 @@ impl Runtime {
                             let value = crate::prompt::ask(&options, at);
                             let payload =
                                 serde_json::json!({ "id": id, "value": value }).to_string();
-                            if tx.send(Event::Prompt { instance, payload }).is_ok() {
+                            if tx
+                                .send(Event::Prompt {
+                                    instance,
+                                    payload,
+                                    epoch,
+                                })
+                                .is_ok()
+                            {
                                 wake(host_id);
                             }
                         });
@@ -1125,6 +1220,9 @@ impl Runtime {
             }
             HostMsg::Timer(TIMER_POWER) => self.check_power(),
             HostMsg::Timer(TIMER_DEV) => {
+                if !crate::security::is_unlocked() {
+                    return;
+                }
                 let mut last = self.dev_stamp;
                 self.check_dev(&mut last);
                 self.dev_stamp = last;
@@ -1146,8 +1244,14 @@ impl Runtime {
                 SetTimer(Some(self.host), TIMER_RELAYOUT, 300, None);
             },
             HostMsg::Reload => self.reload(),
-            HostMsg::Command(cmd) => self.command(cmd, None),
+            HostMsg::CommandRequest(cmd, epoch) => {
+                if matches!(cmd, 90..=92) || (epoch.is_some() && epoch == crate::security::epoch())
+                {
+                    self.command(cmd, None);
+                }
+            }
             HostMsg::SessionLocked(l) => {
+                crate::security::lock();
                 self.locked = l;
                 self.apply_pause();
             }
@@ -1290,9 +1394,23 @@ impl Runtime {
     // ── input ─────────────────────────────────────────────────────────
 
     fn pointer(&mut self, ev: PointerEvent) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
         let Some(i) = self.widgets.iter().position(|l| l.key == ev.key) else {
             return;
         };
+        if matches!(
+            ev.kind,
+            PointerKind::Down
+                | PointerKind::Up
+                | PointerKind::Wheel
+                | PointerKind::RightDown
+                | PointerKind::RightUp
+        ) && !crate::security::activity()
+        {
+            return;
+        }
         if ev.kind == PointerKind::RightUp {
             self.widget_menu(i, ev.pt);
             return;
@@ -1360,35 +1478,83 @@ impl Runtime {
     const CMD_ADD: u32 = 1000;
 
     fn tray_menu(&mut self, pt: POINT) {
-        let items = tray_items(
+        let mut items = tray_items(
             &self.packages,
             self.edit.is_some(),
             self.user_paused,
             shellapi::autostart_enabled(),
         );
+        if crate::security::is_unlocked() {
+            items.insert(0, Item::action(91, "立即锁定"));
+            items.insert(0, Item::disabled("已解锁"));
+        } else {
+            items = vec![
+                Item::disabled("已锁定"),
+                Item::action(92, "关于软件"),
+                Item::action(90, "管理员解锁"),
+            ];
+        }
         let anchor = crate::flyout::Anchor::Above(pt);
+        let menu_epoch = crate::security::epoch();
         let cmd = crate::flyout::show(&self.gpu, &self.dc, self.hinst, anchor, &items, &menu_decor);
         // Tray clicks that arrived while the menu was open (the shell's own
         // follow-up notifications, or a click on the icon that closed it) must
         // not reopen it on top of whatever the command opens.
         drop_queued_tray_events();
-        if let Some(cmd) = cmd {
+        if let Some(cmd) = cmd
+            && (matches!(cmd, 90..=92) || menu_epoch == crate::security::epoch())
+        {
             self.command(cmd, None);
         }
     }
 
     fn widget_menu(&mut self, i: usize, pt: POINT) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
         let items = widget_items();
+        let menu_epoch = crate::security::epoch();
         let anchor = crate::flyout::Anchor::Below(pt);
         if let Some(cmd) =
             crate::flyout::show(&self.gpu, &self.dc, self.hinst, anchor, &items, &menu_decor)
         {
             let id = self.widgets.get(i).map(|l| l.entry.id.clone());
-            self.command(cmd, id);
+            if menu_epoch == crate::security::epoch() {
+                self.command(cmd, id);
+            }
         }
     }
 
     pub(crate) fn command(&mut self, cmd: u32, instance: Option<String>) {
+        if cmd == 90 {
+            crate::security::show_dialog(false);
+            return;
+        }
+        if cmd == 91 {
+            crate::security::lock();
+            return;
+        }
+        if cmd == 92 {
+            std::thread::spawn(|| unsafe {
+                let _ = MessageBoxW(
+                    None,
+                    w!("ClassWidget Desktop · Classroom Lock\n管理员无操作 5 分钟后自动锁定。"),
+                    w!("关于 ClassWidget"),
+                    MB_OK,
+                );
+            });
+            return;
+        }
+        let _transaction = crate::security::transaction();
+        if !crate::security::is_unlocked() {
+            return;
+        }
+        if matches!(MenuCommand::decode(cmd), MenuCommand::Unknown) {
+            return;
+        }
+        if !crate::security::activity() {
+            return;
+        }
         match MenuCommand::decode(cmd) {
             MenuCommand::Edit => self.toggle_edit(),
             MenuCommand::Pause => {
@@ -1397,11 +1563,13 @@ impl Runtime {
             }
             MenuCommand::Autostart => {
                 let on = !shellapi::autostart_enabled();
-                if let Err(e) = shellapi::set_autostart(on) {
+                if let Err(e) = crate::security::local_mutate(crate::security::Op::Autostart(on)) {
                     log::error!("autostart: {e}");
                 }
                 self.config.start_with_windows = on;
-                let _ = self.config.save(&paths::config_path());
+                let _ = crate::security::local_mutate(crate::security::Op::SaveConfig(
+                    self.config.clone(),
+                ));
             }
             MenuCommand::Folder => shellapi::open(&paths::data_dir().to_string_lossy()),
             MenuCommand::Site => crate::open_panel_page("store"),
@@ -1438,6 +1606,10 @@ impl Runtime {
         size: Option<(i32, i32)>,
         at: Option<(String, crate::edit::Cells)>,
     ) {
+        let _transaction = crate::security::transaction();
+        if !crate::security::is_unlocked() {
+            return;
+        }
         let Some(g) = self.primary_geometry() else {
             return;
         };
@@ -1477,6 +1649,10 @@ impl Runtime {
     }
 
     pub(crate) fn remove_instance(&mut self, id: &str) {
+        let _transaction = crate::security::transaction();
+        if !crate::security::is_unlocked() {
+            return;
+        }
         self.layout.instances.retain(|i| i.id != id);
         self.save_layout();
         if let Some(pos) = self.widgets.iter().position(|l| l.entry.id == id) {
@@ -1498,6 +1674,9 @@ impl Runtime {
 
     /// Moves a layout entry (from edit mode) without touching its window.
     fn set_entry(&mut self, id: &str, monitor: &str, (x, y, w, h): crate::edit::Cells) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
         if let Some(e) = self.layout.instances.iter_mut().find(|i| i.id == id) {
             (e.x, e.y, e.w, e.h) = (x, y, w, h);
             e.monitor = monitor.into();
@@ -1537,6 +1716,9 @@ impl Runtime {
     }
 
     fn edit_input(&mut self, input: crate::edit::Input) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
         let items = self.edit_items();
         let Some(edit) = self.edit.as_mut() else {
             return;
@@ -1547,6 +1729,13 @@ impl Runtime {
     }
 
     fn edit_action(&mut self, action: crate::edit::Action) {
+        let _transaction = crate::security::transaction();
+        if !crate::security::is_unlocked() {
+            return;
+        }
+        if !crate::security::activity() {
+            return;
+        }
         use crate::edit::Action;
         match action {
             Action::Preview { id, rect } => {
@@ -1621,6 +1810,9 @@ impl Runtime {
     }
 
     fn toggle_edit(&mut self) {
+        if !crate::security::is_unlocked() {
+            return;
+        }
         if let Some(mut edit) = self.edit.take() {
             self.gallery_tab = edit.tab();
             edit.begin_close(&self.gpu);
@@ -1701,6 +1893,22 @@ impl Runtime {
         if self.edit.is_some() {
             self.toggle_edit();
         }
+    }
+    fn cancel_admin_edit(&mut self) {
+        if self.edit.take().is_none() && self.edit_closing.is_none() {
+            return;
+        }
+        self.edit_closing = None;
+        for live in &mut self.widgets {
+            live.anim = None;
+            live.hover = None;
+            live.pressed = None;
+        }
+        if let Some(peek) = self.peek.take() {
+            peek.restore();
+        }
+        self.relayout();
+        EDITING.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -1958,7 +2166,14 @@ unsafe extern "system" fn host_proc(
 ) -> LRESULT {
     let (taskbar_created, reload, command) = MESSAGES.with_borrow(|m| *m);
     if msg != 0 && msg == command {
-        push(HostMsg::Command(wparam.0 as u32));
+        push(HostMsg::CommandRequest(
+            wparam.0 as u32,
+            if lparam.0 > 0 {
+                Some(lparam.0 as u64)
+            } else {
+                None
+            },
+        ));
         return LRESULT(0);
     }
     if msg != 0 && msg == taskbar_created {
@@ -1976,7 +2191,10 @@ unsafe extern "system" fn host_proc(
             push(HostMsg::Tray(event, pt));
         }
         WM_TIMER => push(HostMsg::Timer(wparam.0)),
-        WM_HOTKEY if wparam.0 as i32 == HOTKEY_EDIT => push(HostMsg::Command(Runtime::CMD_EDIT)),
+        WM_HOTKEY if wparam.0 as i32 == HOTKEY_EDIT => push(HostMsg::CommandRequest(
+            Runtime::CMD_EDIT,
+            crate::security::epoch(),
+        )),
         WM_DISPLAYCHANGE | WM_DPICHANGED => push(HostMsg::DisplayChanged),
         WM_SETTINGCHANGE => {
             if wparam.0 as u32 == SPI_SETWORKAREA.0 {
@@ -1992,7 +2210,7 @@ unsafe extern "system" fn host_proc(
             }
         }
         WM_WTSSESSION_CHANGE => match wparam.0 as u32 {
-            WTS_SESSION_LOCK => push(HostMsg::SessionLocked(true)),
+            WTS_SESSION_LOCK | 2 | 4 | 6 => push(HostMsg::SessionLocked(true)),
             WTS_SESSION_UNLOCK => push(HostMsg::SessionLocked(false)),
             _ => {}
         },
@@ -2006,6 +2224,22 @@ unsafe extern "system" fn host_proc(
                 push(HostMsg::DisplayOn(setting.Data[0] != 0));
             }
             return LRESULT(1);
+        }
+        WM_POWERBROADCAST if matches!(wparam.0 as u32, 4 | 6 | 7 | 18) => {
+            crate::security::lock();
+            return LRESULT(1);
+        }
+        WM_QUERYENDSESSION => {
+            crate::security::lock();
+            return LRESULT(1);
+        }
+        WM_CLOSE => {
+            if crate::security::is_unlocked() {
+                push(HostMsg::CommandRequest(
+                    Runtime::CMD_QUIT,
+                    crate::security::epoch(),
+                ));
+            }
         }
         WM_APP_WAKE => {}
         _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -2030,6 +2264,18 @@ thread_local! {
 }
 
 pub fn run() -> Result<(), String> {
+    unsafe {
+        if FindWindowW(w!("VitrineHost"), None).is_ok() {
+            let _ = MessageBoxW(
+                None,
+                w!("请先退出原版 Vitrine，再启动 ClassWidget 测试程序，以免争用桌面宿主。"),
+                w!("ClassWidget"),
+                MB_OK,
+            );
+            return Err("原版 Vitrine 正在运行".into());
+        }
+    }
+    crate::security::start()?;
     unsafe {
         use windows::Win32::System::Com::{
             COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
@@ -2083,11 +2329,13 @@ pub fn run() -> Result<(), String> {
         rt.reload();
         rt.attach();
         rt.check_power();
+        if crate::security::needs_setup() && !std::env::args().any(|a| a == "--background") {
+            crate::security::show_dialog(false);
+        }
         register_hotkey(host, &rt.config.edit_hotkey);
         SetTimer(Some(host), TIMER_POWER, 5000, None);
-        if DEV_DIR.get().is_some() {
-            SetTimer(Some(host), TIMER_DEV, 700, None);
-        }
+        // --dev is selected only after authorization, later than startup.
+        SetTimer(Some(host), TIMER_DEV, 700, None);
         RUNTIME.with_borrow_mut(|r| *r = Some(rt));
 
         let mut msg = MSG::default();
@@ -2168,12 +2416,21 @@ pub fn parse_hotkey(spec: &str) -> Option<(u32, u32)> {
 
 /// Runs a command in the running instance (see `COMMAND_MESSAGE`).
 pub fn send_command(cmd: u32) -> bool {
+    let Some(epoch) = crate::security::client_epoch() else {
+        return false;
+    };
     unsafe {
         let Ok(host) = FindWindowW(HOST_CLASS, None) else {
             return false;
         };
         let msg = RegisterWindowMessageW(COMMAND_MESSAGE);
-        PostMessageW(Some(host), msg, WPARAM(cmd as usize), LPARAM(0)).is_ok()
+        PostMessageW(
+            Some(host),
+            msg,
+            WPARAM(cmd as usize),
+            LPARAM(epoch as isize),
+        )
+        .is_ok()
     }
 }
 
@@ -2558,9 +2815,16 @@ mod tests {
         // `send_command` posts the id in wParam.
         assert!(matches!(
             one(COMMAND, Runtime::CMD_GALLERY as usize, 0),
-            HostMsg::Command(Runtime::CMD_GALLERY)
+            HostMsg::CommandRequest(Runtime::CMD_GALLERY, None)
         ));
-        assert!(matches!(one(COMMAND, 1003, 0), HostMsg::Command(1003)));
+        assert!(matches!(
+            one(COMMAND, 1003, 0),
+            HostMsg::CommandRequest(1003, None)
+        ));
+        assert!(matches!(
+            one(COMMAND, 1003, 42),
+            HostMsg::CommandRequest(1003, Some(42))
+        ));
         assert!(matches!(one(TASKBAR, 0, 0), HostMsg::TaskbarCreated));
         assert!(matches!(one(RELOAD, 0, 0), HostMsg::Reload));
     }
@@ -2578,7 +2842,7 @@ mod tests {
     fn hotkey_timer_and_display() {
         assert!(matches!(
             one(WM_HOTKEY, HOTKEY_EDIT as usize, 0),
-            HostMsg::Command(Runtime::CMD_EDIT)
+            HostMsg::CommandRequest(Runtime::CMD_EDIT, None)
         ));
         assert!(matches!(
             one(WM_TIMER, TIMER_POWER, 0),
