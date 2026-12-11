@@ -12,6 +12,10 @@ cargo clippy --all-targets
 cargo test
 ```
 
+也可在根目录执行 `./scripts/build-desktop.ps1`，检查本地 MSVC/SDK 后按锁文件构建，不启动宿主。
+
+原始基线已构建成功，独立数据的桌面前置检查可执行 `./scripts/test-desktop-baseline.ps1`（PowerShell 7）。脚本暂时正常退出原版、安装三个包到全新临时配置并启动基线；检查 Win+D、Win+M 和桌面图标后回到终端按 Enter，正常退出测试宿主并恢复原版。该流程尚待实际执行，不代表桌面验收通过。
+
 输出 `desktop/target/release/vitrine.exe`，不提交。当前原始源码使用原版 `%APPDATA%/Vitrine`、单实例和 IPC 名称；**数据隔离尚未实现，请勿直接运行新构建或安装上游安装包，以免与原版争用配置和桌面宿主**。后续需完成隔离后再验证安装及桌面驻留。原版 NSIS 安装脚本保留在 desktop/installer/，测试安装包尚未提供。
 
 Phase 04.2：静态课程表默认6×14可显示10节课，最大8×18；原生JSON导入/微调/复制导出和AI提示词开关取代配套Web流程。Calendar/Countdown默认4×2，右侧同强调色圆环，倒计时环心留空。使用 `node scripts/render-phase042.mjs` 复现本轮原生预览，规范见[DESIGN.md](DESIGN.md)。

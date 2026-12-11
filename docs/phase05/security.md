@@ -12,6 +12,7 @@
 | 实例配置 | panel.rs: apply_setting / State::update_layout | 配置验证通过后、实际写入前再检查 |
 | 本地安装/卸载 | panel.rs: on_install_file / on_uninstall | 文件选择返回后重新鉴权，包替换/删除前检查 |
 | 商店安装/更新 | panel.rs: install_from_store；store.rs: install_bytes | 下载完成到 package 安装之间再次检查会话代次 |
+| 随程序附带包的启动安装 | runtime.rs: install_bundled；package.rs: install_unless_older | 不能借自动启动升级绕过包修改权限；首次引导需明确区分 |
 | 通用设置、主题、自启动 | panel.rs: config.save 各回调；shellapi.rs: set_autostart | settings.json、注册表修改均受保护 |
 | 收藏、排序、隐藏、画廊 | panel.rs: save_prefs | gallery.json 也属于管理状态 |
 | 面板通信 | bridge.rs: claim_or_forward / listen / forward | WM_COPYDATA 的 page/instance 是导航请求，不是认证凭证 |
@@ -20,6 +21,8 @@
 | 系统关闭、崩溃 | runtime.rs 主循环与窗口过程 | 区分应用主动退出与系统结束会话，不阻断 Windows 关机 |
 
 表中函数名需要在实施时逐一复核；当前是初审清单，尚未完成调用图及全部异步写入审计。
+
+额外注意：runtime.rs 的 toggle_edit 在关闭编辑模式时会调用 save_layout，自动锁定需要专门取消流程，不能直接复用该保存路径。store.rs 的目录/预览缓存写入、logger.rs 的日志轮转、headless.rs 的临时解包与输出文件应与受保护的业务配置写入分开审计，不得一刀切阻断必要渲染与缓存。
 
 ## 密码与恢复设计（待实现）
 
