@@ -13,5 +13,14 @@ docs/phase02/layout-before-placement.json
 Thumbs.db
 .DS_Store
 
+# Desktop build products and private test profiles; keep desktop source tracked.
+desktop/target/
+desktop/target-*/
+desktop/dist/
+desktop/*.exe
+.local/desktop/
+desktop/.env
+desktop/.env.*
+
 # Local desktop backup (never commit personal layout).
 docs/phase04/layout-before.json

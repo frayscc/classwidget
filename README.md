@@ -1,5 +1,19 @@
 # ClassWidget
 
+Phase 05 已开始 Desktop 二次开发，唯一目标是 Classroom Lock；当前是源码基线准备阶段，锁定功能尚未实现。原始 Vitrine 2.0.4 固定源码保存在 `desktop/`，由根 Git 仓库完整管理，来源与实施状态见 [架构](docs/phase05/architecture.md)、[权限审计](docs/phase05/security.md)和[验收记录](docs/phase05/acceptance.md)。纯组件稳定归档为 `widgets-v0.2-stable`，Desktop 开发使用 `feature/classroom-lock`，不自动合并 main。
+
+跨设备 Desktop 构建需额外安装 Rust stable MSVC、Visual Studio 2022 Build Tools 的 C++ 工作负载与 Windows 10/11 SDK。原版命令如下；首次构建需下载 Cargo.lock 固定的依赖：
+
+```powershell
+cd desktop
+cargo build --release -p vitrine-app
+cargo fmt --check
+cargo clippy --all-targets
+cargo test
+```
+
+输出 `desktop/target/release/vitrine.exe`，不提交。当前原始源码使用原版 `%APPDATA%/Vitrine`、单实例和 IPC 名称；**数据隔离尚未实现，请勿直接运行新构建或安装上游安装包，以免与原版争用配置和桌面宿主**。后续需完成隔离后再验证安装及桌面驻留。原版 NSIS 安装脚本保留在 desktop/installer/，测试安装包尚未提供。
+
 Phase 04.2：静态课程表默认6×14可显示10节课，最大8×18；原生JSON导入/微调/复制导出和AI提示词开关取代配套Web流程。Calendar/Countdown默认4×2，右侧同强调色圆环，倒计时环心留空。使用 `node scripts/render-phase042.mjs` 复现本轮原生预览，规范见[DESIGN.md](DESIGN.md)。
 
 基于 Vitrine 的 Windows 教师桌面组件。使用官方 SDK、TypeScript / TSX 和 SolidJS，离线运行，统一视觉设计。
@@ -10,7 +24,7 @@ Phase 04.2：静态课程表默认6×14可显示10节课，最大8×18；原生J
 | Countdown | 自然日倒计时、可选目标时间 | [使用说明](countdown/README.md) |
 | Schedule | 独立教学周、单双周课表、调休、局部调课 | [使用说明](schedule/README.md) |
 
-本仓库保存独立组件源码、离线课表编辑器、测试及设计规范；不包含 Vitrine 核心、参考仓库、依赖目录或个人桌面配置。
+本仓库保存独立组件源码、历史离线课表编辑器、测试、设计规范及 desktop/ 主程序源码；不包含参考仓库、依赖目录或个人桌面配置。
 
 Phase 01 已人工验收通过。Phase 02 新增独立的 [Countdown 倒计时组件](countdown/README.md)，[实际验收记录](docs/phase02/acceptance.md)包含用户确认全部桌面操作通过的结果。统一设计规范见 [DESIGN.md](DESIGN.md) / [shared/DESIGN.md](shared/DESIGN.md)。单独构建倒计时使用 `npm run build:countdown` / `npm run pack:countdown`。
 
