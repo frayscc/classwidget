@@ -1,39 +1,65 @@
 # Phase 05 验收记录
 
-日期：2026-12-11。状态：**原始构建及桌面运行前置检查通过；Classroom Lock 开发中，尚未交付功能测试版本。**
-
-用户于本聊天确认：原始构建已运行，三个组件、Win+D、Win+M 和桌面图标均正常。该确认完成业务修改前的桌面运行门槛；当时运行的程序是未修改的 Vitrine，因此不包含锁定功能。
+日期：2026-12-11。状态：带锁程序、便携包及独立安装包已生成；用户在 Phase 06 请求中明确确认 Classroom Lock、管理员密码及 5 分钟自动锁定已通过人工验收，并授权进入 Phase 06。
 
 ## Git 开发安全
 
-- 初始工作区干净；main、origin/main、feature/classroom-lock 均为 d7fdc54。
-- 首次 fetch 因现有代理地址带异常末尾引号失败；单次命令 `git -c http.proxy=http://127.0.0.1:7897 fetch origin` 成功，不修改全局代理。fetch 后 main 与 origin/main ahead/behind 为 0/0。
-- 创建稳定标签 widgets-v0.2-stable；继续使用已有 feature/classroom-lock。
-- 原版源码以 subtree 独立提交；未推送、未合并 main。
+- 基线 main 与 origin/main 同为 d7fdc54；已 fetch 验证 0/0，无未提交用户改动。
+- widgets-v0.2-stable 归档纯组件版本；所有开发位于 feature/classroom-lock，未推送、未合并 main。
+- 原始 Vitrine 2.0.4 / 58d8b6e54033d32577beeeebf2c59ada5a6dff4c 通过 subtree 单独提交 cd1d855；树与固定上游一致，无嵌套 .git，保留 MIT 和版权声明。
+- references/ 保持只读；node_modules、target、dist、安装产物和私有运行数据不提交。
 
-## 原始构建
+## 原始程序与桌面前置检查
 
-- 已阅读上游 README、Cargo workspace、应用 Cargo.toml、build.rs、release.yml 和 HANDOFF。
-- 官方命令：desktop/ 下 `cargo build --release -p vitrine-app`。
-- 实际尝试失败：当前 PowerShell 找不到 cargo。常见安装位置未发现 Rust、MSVC / vswhere 或 Windows 10/11 SDK；仅发现 Windows Kits 8.1。
-- 已尝试使用 winget 补齐 Rustup 与 Visual Studio 2022 Build Tools C++ 工作负载；结果以本节后续记录为准，不视为安装成功。
-- 随后 Visual Studio 2022 Build Tools 17.14.45 安装成功，vswhere 能找到 C++ 工具链；Windows SDK 10.0.26100.0 安装日志返回 0。Rust 初次下载停滞，终止本次 Rustup 子进程后以仅作用于安装进程的合法代理重试，成功安装 rustc 1.100.1 / cargo 1.100.1；未修改全局代理。
-- 已用 scripts/build-desktop.ps1 完成原始 release 构建（--locked），退出码 0，用时 10 分 26 秒。脚本通过 PowerShell 语法解析检查。
-- 产物：desktop/target/release/vitrine.exe；版本输出 vitrine 2.0.4；SHA-256 `A3B0164D11555C6100CF8B4638550A66CA3CFA18B7E656DEA37FF71F4E0B2439`。
-- 构建后 desktop/ 与导入基线无差异；既有原版 2.0.4 的验收不替代此次源码基线桌面测试。
-- 本次可执行文件在独立 APPDATA/LOCALAPPDATA 环境下成功完成 Calendar、Countdown、Schedule 的双主题原生离屏渲染，六次均退出 0，已查看六张图。图片在 .local/desktop/baseline/renders/，属于离屏证据，非桌面截图。Countdown 使用缺省未配置日期状态，Schedule 使用默认演示课表。
-- 当前 CUA 窗口清单没有暴露实际桌面组件窗口，尚不能观察 Win+D/Win+M 后的组件驻留。因此保留业务代码原样，等待原始桌面运行前置检查。scripts/test-desktop-baseline.ps1 已准备独立数据测试流程并通过语法检查，但尚未执行；脚本会正常退出原版，安装三个包到临时目录，启动原始构建，人工测试后回车恢复原版，不迁移个人数据。
+- 使用官方 Cargo workspace 和原始 release 命令构建成功，原始产物 SHA-256：A3B0164D11555C6100CF8B4638550A66CA3CFA18B7E656DEA37FF71F4E0B2439。
+- 用户已在本聊天确认原始程序实际运行：三个组件、Win+D、Win+M、桌面图标均正常；完成业务改造前的门槛。
+- 工具链：Rust/Cargo 1.100.1，Visual Studio 2022 Build Tools 17.14.45，Windows SDK 10.0.26100.0；NSIS 3.13 用于独立测试安装包。
 
-## 待验证
+## 功能及入口检查
 
-新增权限核心自动测试：`cargo test -p classroom-security --locked` 9/9 通过；`cargo clippy -p classroom-security --all-targets -- -D warnings` 通过；`cargo fmt -p classroom-security` 完成。覆盖启动/初始化/重启锁定、299/300 秒期限、有效管理操作续期、旧异步会话失效、失败限速、持久化失败不替换凭证、损坏哈希拒绝、旧密码复核及随机 Salt。测试使用可注入时钟，无需真实等待 5 分钟。此模块尚未接入主程序，不能替代关键命令权限检查和端到端锁定验证。
+- 唯一 Rust 权限服务；首次初始化、随机 Salt 的 Argon2id、二次确认、显示密码、解锁、旧密码复核改密、全局失败限速。
+- 每次启动锁定；Unlocked 不持久化。固定 300 秒单调时钟管理空闲计时，立即锁定和系统会话/电源撤销。
+- 锁定时取消编辑预览、退出失效管理窗口、拒绝设置与包修改、拒绝托盘/CLI/快捷键编辑及应用主动退出；不重启组件。
+- 面板、设置、画廊、本地/商店安装卸载、自启动、开发目录、原生添加删除/拖拽/缩放都在实际 Rust 执行边界检查。异步解压提交和排队命令绑定原 epoch。
+- 本机 IPC 仅回环，nonce 每次启动随机；长度/并发/读写超时有界，内容不写日志。损坏凭证保持只读，不变为首次初始化。
+- 原生文件选择框有独立会话撤销观察器，模态菜单在 epoch 变化时取消；旧编辑不因快速锁定再解锁而保留。
 
-组件保护自动回归已执行：`npm run check`、`npm run build` 及 `npm test` 均通过（32/32，含真实 bundle、单双周、调休、临时调课及动态时钟）。`git diff widgets-v0.2-stable -- src shared countdown schedule package.json package-lock.json scripts tests` 为空。此结果不代表新宿主真机运行通过。
+## 自动化测试
 
-之后 `npm run pack` 也成功，产出仍为 School Calendar 0.2.2、Countdown 0.2.2、Schedule 0.2.4；仅新增独立 Desktop 构建脚本，未修改既有组件构建和测试脚本。
+- `cargo fmt --all --check`、`cargo clippy --all-targets --locked -- -D warnings` 以及 `cargo test --workspace --locked` 已通过，262 项 Rust 测试。
+- 包括 9 项权限核心测试：299/300 秒边界、有效管理续期、轮询不续期、随机 Salt、失败限速、启动/初始化/重启锁定、旧密码验证、持久化失败及损坏哈希拒绝。
+- 包括真实 Rust 命令写入边界测试：管理操作默认拒绝且无文件写入、保存布局跨锁保留、旧会话不能提交、安装包已解压但锁定后无法替换、损坏权限服务不重新初始化。窗口消息解析回归覆盖会话代次。
+- `npm run check`、现有实际 bundle 测试 32/32 通过；此前 build/pack 已通过。组件源码、shared、配置键、版本及既有构建测试脚本与稳定标签无差异。
 
-源码导入完整性：根仓库 `HEAD:desktop` 与固定上游 commit 的 tree 均为 `1d8e6c4b337249c3e1e094b240c302ac960aef0e`，原始源码未修改。
+## 实际进程集成测试
 
-以下全部未通过本阶段验证：三个包在新构建中的安装与桌面运行、Win+D/Win+M、桌面图标操作、Desktop 修改版构建/安装包、密码流程、权限拒绝及绕过测试、299/300 秒注入时钟测试、异步过期提交、编辑取消、重启锁定、Windows 锁屏/休眠恢复、真实桌面截图与人工验收。Rust cargo test/clippy/fmt 尚未执行，不能标为通过。
+脚本：`scripts/test-desktop-lock.ps1 -Idle`，使用随机的内存测试密码和全新 `.local/desktop/lock-integration-*` 配置；不读取或迁移教师课表。报告仅记录检查结果，不保存明文密码或 nonce。
 
-尚未新增安全界面，因此没有截图或 UI 设计验收；不以离屏或拼接图充当真实运行证据。组件源码、个人课表及原版运行配置保持未修改。
+实际进程已通过十项检查：启动锁定、无效 IPC、确认不一致、错误密码限速、三个包初始化、解锁设置/画廊提交、锁定写入/CLI 绕过拒绝、旧会话拒绝、改密、重启锁定并保留布局。原始报告在 `.local/desktop/lock-integration-d099274eb8d2634d/report.json`，未提交私人运行数据。
+
+连续空闲实测运行到 240 秒仍解锁，随后用户解锁 Windows，管理员会话被撤销，导致“继续保持解锁”的自动断言中断；不能把该次运行记为完整 300 秒自动测试通过。299/300 秒边界由注入时钟单元测试通过。用户随后停止 Computer Use，自动驱动结束，手动测试配置保留。最终人工验收以用户 Phase 06 附件中明确确认的结果为准。
+
+## 原生渲染与截图
+
+- 原始构建完成三个组件各两主题的原生离屏渲染，六张图已检查；属于离屏证据，不是实际桌面截图。
+- 带锁产物再次完成三个组件双主题原生离屏渲染，六次退出 0，抽检日历浅色、课表深色。结果在 `.local/desktop/phase05-renders/`。
+- 原生密码设置窗口的可访问控件已检查。Windows 锁屏期间截屏返回黑屏，随后用户按 Esc 停止 Computer Use，未生成可用的实际界面截图；不以黑图、拼图或离屏渲染冒充桌面操作。
+
+## 构建和安装包
+
+构建脚本 `scripts/build-desktop.ps1`；打包脚本 `scripts/package-desktop-test.ps1`。已交付 `desktop/dist/ClassWidgetDesktop-Test/ClassWidgetDesktop.exe`、便携 ZIP 与独立 NSIS 测试安装包。release 构建成功；NSIS 编译无警告，静默安装、卸载以及测试快捷方式/卸载注册项清理检查通过，未覆盖原版。
+
+SHA-256：
+
+- 程序：`DD253761ED88655B69693F39BA1C5E18F59F91423D7A939381DECC787A96036C`
+- 安装包：`7B8A1B3BCD9447F821D8AECDDB04EFB6DB9CFBCFBE9C3E448B7B09338F737847`
+- 便携 ZIP：`79D8D002915566250CBA0D5A54627A3D770FEBAD3E91B81E43EA9E7019F49B99`
+
+用户最后手动测试的数据位于 `.local/desktop/lock-integration-adb7ac58f1351492`；`continue-manual-test.ps1` 保留该配置的启动入口。数据及已建立的密码不得清空、覆盖或重新初始化；后续阶段若需迁移，必须备份、鉴权和校验。
+
+## 尚需人工确认及安全边界
+
+- 原版基线的桌面验证已经通过；带锁版本的教室现场 DPI/投影、Win+D/Win+M、拖拽手感、实体锁屏、注销、休眠及恢复仍需教师验收。不会把未执行的物理操作记为通过。
+- 应用级锁不防同一 Windows 账户改文件、读私有 IPC 信息、调试或任务管理器结束进程；不拦截 Windows 安全快捷键或关机。
+- 默认数据根 `%APPDATA%/ClassWidgetDesktop`，与原版完全分离；演示课表不是教师个人课表的自动迁移。
+- 离线恢复脚本先确认、备份并校验凭证，仅重置 security.phc，不提供万能密码，不删除课程与布局。脚本语法检查通过，教师个人凭证恢复不代为执行。

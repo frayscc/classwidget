@@ -6,6 +6,6 @@
 
 Phase 04 用户授权统一视觉重构，明确要求 Apple Widgets / Vega 气质、柔和半透明、克制阴影、清晰层级、远距离可读。新规范见 DESIGN.md；旧验收截图仅作历史依据。
 
-Phase 05 进入 Desktop 二次开发：desktop/ 维护固定 Vitrine 2.0.4 源码，references/ 保持只读。唯一新增产品目标为 Classroom Lock：Rust 统一管理员权限、密码初始化/验证、启动默认锁定及 300 秒管理空闲自动锁定。School Calendar 0.2.2、Countdown 0.2.2、Schedule 0.2.4 保持已验收版本；不新增组件、GUI 课表编辑器、后台或 ClassJournal。当前仅完成源码基线准备，尚未实现锁定功能，状态见 docs/phase05/acceptance.md。阶段完成后等待人工验收。
+Phase 05 进入 Desktop 二次开发：desktop/ 维护固定 Vitrine 2.0.4 源码，references/ 保持只读。唯一新增产品目标为 Classroom Lock：Rust 统一管理员权限、密码初始化/验证、启动默认锁定及 300 秒管理空闲自动锁定。School Calendar 0.2.2、Countdown 0.2.2、Schedule 0.2.4 保持已验收版本；不新增组件、GUI 课表编辑器、后台或 ClassJournal。权限已接入主程序、原生窗口、托盘和真实管理写入。测试版数据与原版分离，不自动迁移个人课表；完整验证状态见 docs/phase05/acceptance.md。阶段完成后等待人工验收。
 
 Phase04.1 用户明确改为Apple多彩语义配色、Classroom First，废弃全局鼠尾草绿。以1920×1080为初始参考，优先满足教室后排观看；仅视觉、材质与信息层级调整，不新增业务功能。

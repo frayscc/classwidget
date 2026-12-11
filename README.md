@@ -1,6 +1,6 @@
 # ClassWidget
 
-Phase 05 已开始 Desktop 二次开发，唯一目标是 Classroom Lock；当前是源码基线准备阶段，锁定功能尚未实现。原始 Vitrine 2.0.4 固定源码保存在 `desktop/`，由根 Git 仓库完整管理，来源与实施状态见 [架构](docs/phase05/architecture.md)、[权限审计](docs/phase05/security.md)和[验收记录](docs/phase05/acceptance.md)。纯组件稳定归档为 `widgets-v0.2-stable`，Desktop 开发使用 `feature/classroom-lock`，不自动合并 main。
+Phase 05：Desktop 已接入 Classroom Lock，提供 Rust 统一权限、首次密码设置、解锁/改密、启动默认锁定及 5 分钟管理空闲自动锁定。源码在 `desktop/`，固定 Vitrine 2.0.4 基线；来源、边界与测试证据见 [架构](docs/phase05/architecture.md)、[权限审计](docs/phase05/security.md)和[验收记录](docs/phase05/acceptance.md)。纯组件稳定归档为 `widgets-v0.2-stable`，Desktop 开发使用 `feature/classroom-lock`，不自动合并 main。
 
 跨设备 Desktop 构建需额外安装 Rust stable MSVC、Visual Studio 2022 Build Tools 的 C++ 工作负载与 Windows 10/11 SDK。原版命令如下；首次构建需下载 Cargo.lock 固定的依赖：
 
@@ -14,9 +14,18 @@ cargo test
 
 也可在根目录执行 `./scripts/build-desktop.ps1`，检查本地 MSVC/SDK 后按锁文件构建，不启动宿主。
 
-原始基线已构建成功，独立数据的桌面前置检查可执行 `./scripts/test-desktop-baseline.ps1`（PowerShell 7）。脚本暂时正常退出原版、安装三个包到全新临时配置并启动基线；检查 Win+D、Win+M 和桌面图标后回到终端按 Enter，正常退出测试宿主并恢复原版。该流程尚待实际执行，不代表桌面验收通过。
+打包测试版（先执行现有组件的 `npm run pack`）：
 
-输出 `desktop/target/release/vitrine.exe`，不提交。当前原始源码使用原版 `%APPDATA%/Vitrine`、单实例和 IPC 名称；**数据隔离尚未实现，请勿直接运行新构建或安装上游安装包，以免与原版争用配置和桌面宿主**。后续需完成隔离后再验证安装及桌面驻留。原版 NSIS 安装脚本保留在 desktop/installer/，测试安装包尚未提供。
+```powershell
+./scripts/package-desktop-test.ps1
+./scripts/test-desktop-lock.ps1 -Idle
+```
+
+产物位于 `desktop/dist/`：独立测试安装包、便携 ZIP 和 `ClassWidgetDesktop-Test/ClassWidgetDesktop.exe`。版本输出明确带有 Classroom Lock 标识，不能与旧的原始基线程序混淆。先正常退出原版 Vitrine 再运行；首次设置并确认密码，再输入密码解锁。随后安装随包提供的三个已验收组件，在新配置中显示演示内容；已有布局不被种子覆盖。托盘和常规设置均可立即锁定，改密须再次验证旧密码，成功后重新解锁。
+
+默认数据根 `%APPDATA%/ClassWidgetDesktop` 与原版分离；互斥体、IPC、缓存、自启动键及测试安装目录也已隔离。不会自动迁移个人课表，教师需显式导入。密码恢复见测试包内的“恢复管理员密码.ps1”，或 `scripts/recover-desktop-password.ps1`。它先备份校验凭证、仅重置管理员凭证，没有万能密码。应用锁不限制任务管理器、关机或同一 Windows 账户直接操作文件。
+
+`test-desktop-lock.ps1` 会正常退出原版，用全新私有配置运行实际进程集成测试，结束后恢复原版；`-Idle` 实际等待 300 秒。原始基线的 Win+D/Win+M 和三组件运行已由用户确认；旧的 `test-desktop-baseline.ps1` 仅用于源码基线阶段，不能拿当前带锁程序当作原始基线执行。
 
 Phase 04.2：静态课程表默认6×14可显示10节课，最大8×18；原生JSON导入/微调/复制导出和AI提示词开关取代配套Web流程。Calendar/Countdown默认4×2，右侧同强调色圆环，倒计时环心留空。使用 `node scripts/render-phase042.mjs` 复现本轮原生预览，规范见[DESIGN.md](DESIGN.md)。
 
