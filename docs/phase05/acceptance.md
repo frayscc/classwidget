@@ -1,6 +1,8 @@
 # Phase 05 验收记录
 
-日期：2026-12-11。状态：**原始构建通过，桌面运行前置检查待人工执行；锁定功能未实现，不能交付为 Classroom Lock 测试版本。**
+日期：2026-12-11。状态：**原始构建及桌面运行前置检查通过；Classroom Lock 开发中，尚未交付功能测试版本。**
+
+用户于本聊天确认：原始构建已运行，三个组件、Win+D、Win+M 和桌面图标均正常。该确认完成业务修改前的桌面运行门槛；当时运行的程序是未修改的 Vitrine，因此不包含锁定功能。
 
 ## Git 开发安全
 
@@ -23,6 +25,8 @@
 - 当前 CUA 窗口清单没有暴露实际桌面组件窗口，尚不能观察 Win+D/Win+M 后的组件驻留。因此保留业务代码原样，等待原始桌面运行前置检查。scripts/test-desktop-baseline.ps1 已准备独立数据测试流程并通过语法检查，但尚未执行；脚本会正常退出原版，安装三个包到临时目录，启动原始构建，人工测试后回车恢复原版，不迁移个人数据。
 
 ## 待验证
+
+新增权限核心自动测试：`cargo test -p classroom-security --locked` 9/9 通过；`cargo clippy -p classroom-security --all-targets -- -D warnings` 通过；`cargo fmt -p classroom-security` 完成。覆盖启动/初始化/重启锁定、299/300 秒期限、有效管理操作续期、旧异步会话失效、失败限速、持久化失败不替换凭证、损坏哈希拒绝、旧密码复核及随机 Salt。测试使用可注入时钟，无需真实等待 5 分钟。此模块尚未接入主程序，不能替代关键命令权限检查和端到端锁定验证。
 
 组件保护自动回归已执行：`npm run check`、`npm run build` 及 `npm test` 均通过（32/32，含真实 bundle、单双周、调休、临时调课及动态时钟）。`git diff widgets-v0.2-stable -- src shared countdown schedule package.json package-lock.json scripts tests` 为空。此结果不代表新宿主真机运行通过。
 
