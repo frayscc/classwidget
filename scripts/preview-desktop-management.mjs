@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 const root=path.resolve(import.meta.dirname,'..');
 const argv=process.argv.slice(2);
-const exe=path.resolve(argv.includes('--exe')?argv[argv.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget/ClassWidget.exe'));
+const exe=path.resolve(argv.includes('--exe')?argv[argv.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.4.0/ClassWidget.exe'));
 const profile=path.join(root,'.local/desktop',`management-ui-${randomBytes(6).toString('hex')}`);
 await fs.mkdir(profile,{recursive:true});
 const password=randomBytes(24).toString('base64url');
@@ -33,7 +33,7 @@ try{
  const theme=argv.includes('--theme')?argv[argv.indexOf('--theme')+1]:'system';
  if(!['system','light','dark'].includes(theme))throw Error('Expected system, light or dark');
  await rpc('SaveConfig',{language:'zh',managementTheme:['system','light','dark'].indexOf(theme)});
- launch(['--panel','--page','general']);
+ launch(['--panel','--page',argv.includes('--schedule')?'schedule':'general']);
  await fs.writeFile(path.join(root,'.local/desktop/latest-management-ui.json'),JSON.stringify({profile,exe,pid:host.pid},null,2));
  console.log(`READY ${profile}`);
  const command=path.join(profile,'ui-command.json');

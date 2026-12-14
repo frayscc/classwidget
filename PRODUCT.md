@@ -12,3 +12,6 @@ Phase04.1 用户明确改为Apple多彩语义配色、Classroom First，废弃�
 
 
 Phase 06：在已验收 Classroom Lock 基础上建立独立 ClassWidget 0.3.0 品牌、应用图标、原生管理导航和管理主题。Desktop Widgets 面向学生持续展示；Desktop Management 面向教师解锁后管理，沿用 Slint 与 Rust authority。桌面组件、常规与安全、关于均为真实功能；未来教学管理模块暂隐藏。现有数据根和管理员密码保留，与原版 Vitrine 隔离。产品版本与 Vitrine 2.0.4 引擎版本分别记录；ClassWidget is based on Vitrine。详细边界见 docs/phase06，完成本阶段后等待人工验收。
+
+
+Phase 07 在 ClassWidget 0.4.0 中新增原生课程表管理。教师通过管理员解锁编辑已有 Schedule 实例，校验后确认生效。沿用 Schedule 0.2.4 配置和现有教学周锚点，不新增数据服务。详见 [使用与验收](docs/phase07/acceptance.md)。

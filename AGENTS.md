@@ -51,3 +51,11 @@ Calendar/Countdown宽卡圆环放右侧，使用shared/progress-ring.tsx、76DIP
 - 新页面在现有页面栈及 navigate 注册，未完成教学管理模块隐藏；所有有效回调使用 with!，写入经 security::mutate 在 Rust 最终提交时验证会话。后台轮询、渲染、导航状态同步不得伪装为管理操作续期。
 - 桌面组件负责展示，管理端负责业务配置，未来统一数据层负责存储分发。下一阶段课程表 GUI 需另行授权；本阶段不引入 Data Core、数据库、远程管理或其他新组件。
 - 发布前运行 Rust fmt/clippy/tests、组件 check/tests/build/pack、实际进程权限回归与 NSIS 构建；原生运行截图与离屏渲染分开标注，未实测 DPI/系统事件不记为通过。完成后暂停，等待人工验收。
+
+
+## Phase 07 课程表管理
+
+- 用户已授权课程表 GUI。当前分支 `feature/schedule-manager` 从 `desktop-management-phase06-stable` 开发。Windows 10 真机验证按用户决定延后，未实测不得记为通过。
+- 仅编辑选定 Schedule 实例。复用原组件解析、教学周与调课规则。构建前在根目录执行 npm ci，禁止修改已验收组件来适配编辑器。
+- 编辑和导入只改内存草稿。确认后通过 security::mutate 的 SaveSchedule 校验会话、实例与原始设置，只合并课表五个键。冲突时保留草稿，不自动覆盖。保留原生设置、密码、用户布局和数据目录。
+- 真实进程测试只用隔离数据。不得自动合并 main 或进入下一阶段。

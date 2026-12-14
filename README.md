@@ -2,7 +2,7 @@
 
 ClassWidget — A Desktop Widget Platform for Teachers。
 
-Phase 06 已将主程序品牌、独立图标、原生分组导航、常规与安全、关于页和管理主题接入现有 Slint 管理框架。教学组件保持已验收版本；Classroom Lock 继续由 Rust 主程序统一鉴权。当前分支 `feature/desktop-management`，基于 `classroom-lock-phase05-stable`，不自动合并 main。
+Phase 07 在原生管理窗口新增「教学管理 → 课程表」。管理员解锁后可以编辑指定实例的单双周课程、教学周、调休和临时调课，预览 JSON 并确认保存。见[使用与验收](docs/phase07/acceptance.md)。当前分支 `feature/schedule-manager`，基于 `desktop-management-phase06-stable`。
 
 ```powershell
 npm ci
@@ -15,7 +15,7 @@ npm run pack
 ./scripts/test-desktop-lock.ps1 -Idle
 ```
 
-Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget/ClassWidget.exe)；安装包：[ClassWidget 0.3.0 Setup](desktop/dist/ClassWidget-0.3.0-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.3.0-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
+Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget-0.4.0/ClassWidget.exe)；安装包：[ClassWidget 0.4.0 Setup](desktop/dist/ClassWidget-0.4.0-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.4.0-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
 
 默认数据目录仍为 `%APPDATA%/ClassWidgetDesktop`，保留密码、课表、布局、已安装包及实例存储。以前指定其他目录的测试版须用 `start-classwidget.ps1 -DataDirectory '原目录'` 启动；不复制或重置凭证。管理主题不更改教学组件的主题。
 

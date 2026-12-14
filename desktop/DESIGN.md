@@ -26,9 +26,9 @@ ClassWidget — A Desktop Widget Platform for Teachers。教师近距离使用�
 
 ## 布局与权限
 
-默认 980×680 DIP，最小 760×500 DIP，内容区保留滚动，商店/画廊根据可用宽度调整列数。PerMonitorV2 清单保持不变。尺寸以 DIP 表述，不能用屏幕像素代替；高 DPI 多显示器需实际设备验收。图标 ICO 含 16–256 像素多档，SVG 为可编辑源，生成脚本纳入版本管理。
+默认 980×680 DIP，最小 760×590 DIP，内容区保留滚动，商店/画廊根据可用宽度调整列数。PerMonitorV2 清单保持不变。尺寸以 DIP 表述，不能用屏幕像素代替；高 DPI 多显示器需实际设备验收。图标 ICO 含 16–256 像素多档，SVG 为可编辑源，生成脚本纳入版本管理。
 
-侧栏分“桌面组件”“系统设置”。安全与常规合并；教学管理模块未实现时隐藏，无假可用页面。后续页面遵循 docs/phase06/architecture.md 的页面注册步骤。
+侧栏分“桌面组件”“教学管理”“系统设置”。安全与常规合并。教学管理只显示已实现的课程表。后续页面遵循 docs/phase06/architecture.md 的页面注册步骤。
 
 锁定时桌面继续展示，管理窗口撤销并关闭；托盘仅提供状态、关于和管理员解锁。解锁标识来自真实鉴权后的管理进程生命周期，不是独立权限变量。新按钮和页面必须经过既有 `with!` 回调守卫和 `security::mutate` 最终写入检查。轮询不续期，导航和有效设置操作续期，300 秒策略不变。
 
@@ -37,3 +37,8 @@ ClassWidget — A Desktop Widget Platform for Teachers。教师近距离使用�
 [Apple Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars)、[Apple App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons/)、[Windows Navigation basics](https://learn.microsoft.com/windows/apps/design/basics/navigation-basics)、[Windows NavigationView](https://learn.microsoft.com/windows/apps/design/controls/navigationview)。参考分组、浅层层级、选中反馈与小尺寸辨识，不复制 Apple 图标，不把 Slint 宣称为 WinUI。
 
 Impeccable 的一致性/适应性审计、Taste Front 的排版和克制原则、UI/UX Pro Max 的导航/状态规则用于本阶段。网页 Hero/CTA/照片、移动端布局和不支持 Slint 的栈建议不套用。Awesome DESIGN.md 技能未安装，不声称使用。原生实测截图与离屏渲染必须分别记录。
+
+
+## 课程表管理
+
+复用 Fluent 表单、ManagementTokens 与现有页面栈。顶部选择实例，四个页签分别处理每周课程、教学周、调休与调课、导入导出。课程按两行排布，节次、科目、起止时间与移除操作在第一行，备注和临时取消在第二行。长列表滚动，保存操作留在底部。演示课表、未保存、校验错误和提交结果用文字明确提示。显示区仍由原有 Schedule 负责。
