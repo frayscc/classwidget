@@ -76,6 +76,7 @@ pub enum Op {
     Lock,
     Activity,
     SaveLayout(Layout),
+    SaveSchedule(Box<crate::schedule_manager::Change>),
     SaveConfig(Config),
     SaveGallery(Prefs),
     Install(String),
@@ -288,6 +289,13 @@ fn dispatch_with_activity(
                     return Ok(status(&mut a));
                 }
                 Op::Activity => {}
+                Op::SaveSchedule(change) => {
+                    let layout = change.prepare(&data_dir)?;
+                    m.authorize(session).map_err(error)?;
+                    layout
+                        .save(&data_dir.join("layout.json"))
+                        .map_err(|e| e.to_string())?;
+                }
                 Op::SaveLayout(layout) => layout
                     .save(&data_dir.join("layout.json"))
                     .map_err(|e| e.to_string())?,

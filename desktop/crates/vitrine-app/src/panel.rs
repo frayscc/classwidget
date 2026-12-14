@@ -27,7 +27,9 @@ use crate::store::{self, Catalogue, PackState, StorePack};
 
 slint::include_modules!();
 
+mod course;
 struct State {
+    course: course::Draft,
     packages: Vec<InstalledPackage>,
     layout: Layout,
     layout_stamp: Option<SystemTime>,
@@ -118,6 +120,7 @@ type Detail = (String, String, Vec<(i32, i32)>);
 impl State {
     fn empty() -> State {
         State {
+            course: course::Draft::default(),
             packages: Vec::new(),
             layout: Layout::default(),
             layout_stamp: None,
@@ -138,6 +141,7 @@ impl State {
     fn load() -> State {
         let (packages, originals) = scan_both();
         State {
+            course: course::Draft::default(),
             originals,
             gallery: Gallery::default(),
             store: StoreState::default(),
@@ -1723,6 +1727,9 @@ fn pick_package() -> Option<std::path::PathBuf> {
 /// instance id, that widget's settings.
 fn navigate(ui: &PanelWindow, st: &mut State, page: Option<&str>, instance: Option<&str>) {
     match page {
+        Some("schedule") => {
+            let _ = course::action(ui, st, "open", 0, "");
+        }
         Some("gallery" | "add") => ui.set_page(1),
         Some("packages") => ui.set_page(2),
         Some("general" | "security") => ui.set_page(3),
@@ -1813,6 +1820,29 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         }};
     }
 
+    ui.on_course_action(with!(|ui,
+                               st,
+                               cmd: SharedString,
+                               index: i32,
+                               text: SharedString| {
+        if let Err(e) = course::action(&ui, st, &cmd, index, &text) {
+            ui.set_course_message(s(e));
+        }
+    }));
+    ui.window().on_close_requested({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade()
+                && ui.get_course_dirty()
+                && crate::security::client_alive()
+            {
+                ui.set_page(9);
+                ui.set_course_message(s("课表草稿尚未保存，请保存或放弃更改后关闭。"));
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
     ui.on_open_settings(with!(|ui, st, id: SharedString| {
         open_settings(&ui, st, &id)
     }));
@@ -2166,6 +2196,7 @@ mod tests {
 
     fn state(packages: Vec<InstalledPackage>, instances: Vec<Instance>) -> State {
         State {
+            course: course::Draft::default(),
             packages,
             layout: Layout {
                 instances,

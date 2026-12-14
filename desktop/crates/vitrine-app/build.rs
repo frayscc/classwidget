@@ -1,4 +1,15 @@
 fn main() {
+    println!("cargo:rerun-if-changed=schedule-model.mjs");
+    println!("cargo:rerun-if-changed=../../../schedule/src");
+    let status = std::process::Command::new("node")
+        .args(["schedule-model.mjs", &std::env::var("OUT_DIR").unwrap()])
+        .status()
+        .expect("Node is required to bundle the schedule rules");
+    assert!(
+        status.success(),
+        "Run npm ci at the ClassWidget root before building"
+    );
+
     // Icon, application manifest (PerMonitorV2, Windows 8+ entries) and version info.
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         embed_resource::compile("res/vitrine.rc", embed_resource::NONE)

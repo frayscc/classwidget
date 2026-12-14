@@ -18,6 +18,7 @@ mod peek;
 mod power;
 mod prompt;
 mod runtime;
+mod schedule_manager;
 mod search;
 mod security;
 mod security_ui;
@@ -28,7 +29,7 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.3.0
+    "ClassWidget 0.4.0
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -262,7 +263,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.3.0 (Vitrine engine {})",
+                "ClassWidget 0.4.0 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -339,7 +340,7 @@ fn main() {
                 return;
             }
             log::info!(
-                "ClassWidget 0.3.0 (engine {}) starting",
+                "ClassWidget 0.4.0 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {
