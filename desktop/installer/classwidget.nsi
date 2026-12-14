@@ -90,7 +90,9 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ClassWidgetDesktop"
+  StrCmp $0 '"$INSTDIR\ClassWidget.exe"' remove_autostart
   StrCmp $0 '"$INSTDIR\ClassWidget.exe" --background' 0 keep_autostart
+  remove_autostart:
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ClassWidgetDesktop"
   keep_autostart:
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget"

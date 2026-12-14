@@ -30,6 +30,9 @@ try{
  if(!endpoint)throw Error('Authority not started; another desktop host may be running');
  await rpc('Initialize',{password,confirmation:password});session=(await rpc('Unlock',password)).session;
  for(let i=0;i<300;i++){try{const l=JSON.parse(await fs.readFile(path.join(profile,'layout.json'),'utf8'));if(l.instances.length===3)break;}catch{}await sleep(100);}
+ const theme=argv.includes('--theme')?argv[argv.indexOf('--theme')+1]:'system';
+ if(!['system','light','dark'].includes(theme))throw Error('Expected system, light or dark');
+ await rpc('SaveConfig',{language:'zh',managementTheme:['system','light','dark'].indexOf(theme)});
  launch(['--panel','--page','general']);
  await fs.writeFile(path.join(root,'.local/desktop/latest-management-ui.json'),JSON.stringify({profile,exe,pid:host.pid},null,2));
  console.log(`READY ${profile}`);
