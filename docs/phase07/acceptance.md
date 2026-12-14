@@ -18,7 +18,7 @@
 - 倒计时目标日期、圆环起始日期、课程表原生设置首末日期、教学周首周周一及调休增改均使用中文日期选择器。原生设置允许清空可选日期。校历中的日期格式仍为格式选项。导入导出 JSON 沿用 YYYY-MM-DD。
 - 版本位于数据目录的 schedule-versions，每个实例对应一个按实例 ID 摘要命名的 JSON 文件。仅按原 ID 关联，不改变组件设置或布局。删除桌面实例不清除旧版本文件，重新添加的实例拥有独立编号，不自动继承旧副本。备份时保留整个数据目录。
 - 版本写入通过 ScheduleBook 在权限锁内验证会话与修订号，另存还会重新核对原课表。原子写入前再验会话，损坏文件不覆盖。
-- 以下为 980 × 680 的 Slint 原生离屏测试画面。[中文日历](screenshots/042-picker.png) · [调休列表](screenshots/042-dates.png) · [版本管理](screenshots/042-versions.png) · [倒计时闰日选择](screenshots/042-leap-picker.png)。倒计时测试只加载两个设置字段，放置预览图的位置留空。
+- 以下为 980 × 680 的 Slint 原生离屏测试画面。[中文日历](screenshots/042-picker.png) · [调休列表](screenshots/042-dates.png) · [版本管理](screenshots/042-versions.png) · [倒计时闰日选择](screenshots/042-leap-picker.png) · [精简课程表设置](screenshots/042-schedule-settings.png) · [周历学期同步设置](screenshots/042-calendar-sync.png)。倒计时测试只加载两个设置字段，放置预览图的位置留空。
 
 **请在离开电脑前保存。** 锁定或管理操作空闲达到五分钟时，未保存草稿会随管理窗口关闭而丢弃。若提示其他窗口已修改课表，请先复制草稿并记下教学周参数，再重新载入核对。
 
@@ -26,10 +26,10 @@
 
 - Slint 页面 9 使用原管理窗口与主题。入口为侧栏或 `--panel --page schedule`。管理操作复用 with! 和原会话。展示组件没有新增交互。
 - 根目录 npm ci 后，build.rs 调用 Node 与 esbuild，将 Schedule 0.2.4 的解析、周次和例外计算打入程序。运行时使用隔离 QuickJS 执行内置规则，用户 JSON 作为字符串参数传入。无需在教室安装 Node。
-- SaveSchedule 在主程序锁内读取最新布局，校验目标实例、包和组件 ID、五个字段的原始快照、课表与日期合并结果，落盘前再验证会话。仅合并 dataJson、currentWeek、firstWeekStart、lastWeek、lastWeekEnd，默认值按原生设置省略。成功后通知宿主刷新。旧版原生配置入口仍可使用。
+- SaveSchedule 在主程序锁内读取最新布局，校验目标实例、包和组件 ID、五个字段的原始快照、课表与日期合并结果，落盘前再验证会话。仅合并 dataJson、currentWeek、firstWeekStart、lastWeek、lastWeekEnd，默认值按原生设置省略。成功后通知宿主刷新。在「我的小组件 → 课程表 → 设置」中自动隐藏上述由 App 接管的字段与 AI 提示词，仅保留视觉设置并引导跳转「教学管理 → 课程表」，且「重置为默认值」仅重置视觉键。
 - 不迁移个人数据，不引入数据库。0.4.1、0.4.0 与 0.3.0 的程序目录分开，默认用户配置仍然共用。返回旧版本前先退出当前程序，回退程序本身不会撤销已经确认保存的课表。
 
-- 宿主在加载布局、增删实例和本地跨日时刷新桌面校历。唯一课程表或多个学期一致的课程表提供当前周和总周数，只传入运行时，不修改校历的手动设置。校历进度在开学前按第 1 周、结束后按末周显示。缺少课表、学期无效或多个课表首周及末周不一致时，沿用各校历的原设置。原生设置预览仍可能显示手动值。
+- 宿主在加载布局、增删实例和本地跨日时刷新桌面校历。唯一课程表或多个学期一致的课程表提供当前周和总周数，只传入运行时，不修改校历的手动设置；校历设置页与设置预览在已同步时同步展示该周次并隐藏手动周数。校历进度在开学前按第 1 周、结束后按末周显示。缺少课表、学期无效或多个课表首周及末周不一致时，沿用各校历的手动兜底设置。
 
 ## 0.4.1 界面记录
 
@@ -47,7 +47,7 @@
 ## 2026-12-14 回归范围（0.4.2）
 
 - 组件类型检查（`npm run check`）、32 项组件测试（`npm test`）、`npm run build` 和 `npm run pack` 通过；三个已验收教学组件源码未修改。
-- Rust `cargo fmt --all --check`、`cargo clippy --locked --all-targets -- -D warnings` 与全工作区 272 项测试通过（含 `classroom-security` 9 项、`vitrine-app` 166 项、`vitrine-desktop` 7 项、`vitrine-render` 31 + 2 项、`vitrine-script` 7 项、`vitrine-system` 9 项、`vitrine-widgets` 41 项）。
-- 重点回归验证：`teaching_dates_use_picker_without_changing_times_or_other_packages` 覆盖倒计时 `targetDate`/`startDate` 与课程表 `firstWeekStart`/`lastWeekEnd` 的日期选择器识别及非目标键/包隔离；`render_week_and_date_rules_offscreen` 覆盖 980 × 680 离屏窗口中的调休按日期升序列表及原记录下标保留（`key == 2`）、中文 `CourseDate` 日期选择器弹窗（切月后不误关）、`2028-02-29` 闰日确认、清空日期及切换到 `2028-03-01`、以及「版本管理」页签展示与脏草稿载入拦截；`schedule_ipc_in_private_process` 覆盖隔离子进程 IPC 锁状态、旧会话拒绝、实例课表重命名、版本另存/重名校验/旧修订号拒绝/重命名/删除与原 `layout.json` 隔离不变。`CourseDate` 在 `monday-only` 模式下仅允许选择周一且确定按钮受周一校验约束，后端 `Schedule` 校验亦拒绝非周一的 `firstWeekStart`。
-- 从最新工作树重新构建 Release 版 `ClassWidget.exe`（`ProductVersion`/`FileVersion` 为 `0.4.2`，SHA256 `B664D7FCE9A591C25AC717FC8F3926E47404F5FA1030588F398B4A88294B1362`），生成 `ClassWidget-0.4.2-portable.zip`（已解压核对内部 `ClassWidget.exe` 哈希一致）与 `ClassWidget-0.4.2-Setup.exe`，隔离 NSIS 安装/升级/卸载回归（`plain`、`background`、`other`）全部通过。修复了部分 PowerShell 脚本在 Windows PowerShell 5.1（CP936）下缺少 UTF-8 BOM 导致的解析失败问题。
-- 未验证项目：为保留正在运行的 `ClassWidget-0.4.1`，本轮未启动第二个真实桌面宿主，未运行完整桌面宿主进程回归（`test-desktop-lock.ps1`）、真实发布版端到端 GUI 交互、真实桌面 5 分钟空闲自动锁定、高/混合 DPI 多显示器实测、以及 Windows 10 教室实机验证。
+- Rust `cargo fmt --all --check`、`cargo clippy --locked --all-targets -- -D warnings` 与全工作区 273 项测试通过（含 `classroom-security` 9 项、`vitrine-app` 167 项、`vitrine-desktop` 7 项、`vitrine-render` 31 + 2 项、`vitrine-script` 7 项、`vitrine-system` 9 项、`vitrine-widgets` 41 项）。
+- 重点回归验证：`teaching_dates_use_picker_without_changing_times_or_other_packages` 覆盖倒计时 `targetDate`/`startDate` 与课程表 `firstWeekStart`/`lastWeekEnd` 的日期选择器识别及非目标键/包隔离；`official_widget_settings_filter_app_managed_keys_and_protect_schedule_data` 覆盖课程表原生设置筛选与重置保护、周历同步隐藏/冲突兜底/预览注入、倒计时说明更新及自定义实例显示名；`render_week_and_date_rules_offscreen` 覆盖 980 × 680 离屏窗口中的调休按日期升序列表及原记录下标保留（`key == 2`）、中文 `CourseDate` 日期选择器弹窗（切月后不误关）、`2028-02-29` 闰日确认、清空日期及切换到 `2028-03-01`、「版本管理」页签展示与脏草稿载入拦截，以及精简后的课程表/周历设置页；`schedule_ipc_in_private_process` 覆盖隔离子进程 IPC 锁状态、旧会话拒绝、实例课表重命名、版本另存/重名校验/旧修订号拒绝/重命名/删除与原 `layout.json` 隔离不变。`CourseDate` 在 `monday-only` 模式下仅允许选择周一且确定按钮受周一校验约束，后端 `Schedule` 校验亦拒绝非周一的 `firstWeekStart`。
+- 已完成最新 `desktop/target/release/classwidget.exe` Release 编译；因用户当前正在运行 `desktop/dist/ClassWidget-0.4.2/ClassWidget.exe`，`package-desktop.ps1` 覆盖打包与 `test-desktop-package.ps1` 需在用户正常退出运行中的实例后执行。
+- 未验证项目：为保留正在运行的实例，本轮未启动第二个真实桌面宿主，未运行完整桌面宿主进程回归（`test-desktop-lock.ps1`）、真实发布版端到端 GUI 交互、真实桌面 5 分钟空闲自动锁定、高/混合 DPI 多显示器实测、以及 Windows 10 教室实机验证。

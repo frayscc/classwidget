@@ -39,6 +39,23 @@ fn list(ui: &PanelWindow, st: &State) -> Vec<Instance> {
     )));
     entries
 }
+pub(super) fn open_at(ui: &PanelWindow, st: &mut State, index: usize, tab: i32) {
+    if st.course.dirty {
+        ui.set_page(9);
+        if !st.course.invalid && tab >= 0 {
+            ui.set_course_tab(tab);
+        }
+        ui.set_course_message(s("当前有未保存草稿，请先保存或放弃更改。"));
+        show(ui, &st.course);
+        return;
+    }
+    open(ui, st, index);
+    if ui.get_course_ready() && !st.course.invalid && tab > 0 {
+        ui.set_course_tab(tab);
+        show(ui, &st.course);
+    }
+}
+
 pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
     st.reload_layout();
     let entries = list(ui, st);
@@ -899,6 +916,62 @@ mod tests {
         click(746., 429.);
         click(942., 650.);
         assert_eq!(picked.borrow().as_str(), "targetDate=2028-03-01");
+        let sync = model::CalendarSync::Synced {
+            current: 16,
+            total: 21,
+            source: Some("高一（3）班".into()),
+        };
+        let sched_inst = Instance {
+            id: "s1".into(),
+            package: "dev.classwidget.schedule".into(),
+            widget: "schedule".into(),
+            monitor: "primary".into(),
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 14,
+            settings: Map::new(),
+        };
+        let (note, act) = settings_sync_banner(&sched_inst, &sync);
+        ui.set_settings_title(s("课程表 · 高一（3）班"));
+        ui.set_settings_sync_note(s(note));
+        ui.set_settings_sync_action(s(act));
+        ui.set_settings(ModelRc::new(VecModel::from(vec![SettingRow {
+            key: s("theme"),
+            section: s("视觉设置"),
+            label: s("主题"),
+            kind: 3,
+            options: ModelRc::new(VecModel::from(vec![s("自动 · 跟随 Windows")])),
+            selected: 0,
+            enabled: true,
+            ..Default::default()
+        }])));
+        capture("schedule-settings");
+        let cal_inst = Instance {
+            id: "c1".into(),
+            package: "dev.classwidget.school-calendar".into(),
+            widget: "school-calendar".into(),
+            monitor: "primary".into(),
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 2,
+            settings: Map::new(),
+        };
+        let (note, act) = settings_sync_banner(&cal_inst, &sync);
+        ui.set_settings_title(s("教学周历"));
+        ui.set_settings_sync_note(s(note));
+        ui.set_settings_sync_action(s(act));
+        ui.set_settings(ModelRc::new(VecModel::from(vec![SettingRow {
+            key: s("showWeekday"),
+            section: s("基础设置"),
+            label: s("显示星期"),
+            kind: 0,
+            bool_value: true,
+            enabled: true,
+            ..Default::default()
+        }])));
+        capture("calendar-sync");
         ui.hide().unwrap();
     }
 }

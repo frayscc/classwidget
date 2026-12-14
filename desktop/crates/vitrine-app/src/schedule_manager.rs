@@ -100,24 +100,65 @@ pub fn term(dir: &Path, id: &str, settings: &Value, date: &str) -> Result<Term, 
     serde_json::from_str(&result).map_err(|_| result)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum CalendarSync {
+    #[default]
+    None,
+    Conflict,
+    Synced {
+        current: i32,
+        total: i32,
+        source: Option<String>,
+    },
+}
+
 // Never persist the calculated week in layout.json. Independent classes may
 // share one desktop, so only supply a common term when all schedules agree.
-pub fn calendar_week(dir: &Path, layout: &Layout, date: &str) -> Option<(i32, i32)> {
-    let mut common = None;
+pub fn calendar_sync(dir: &Path, layout: &Layout, date: &str) -> CalendarSync {
+    let mut common: Option<(String, i32, i32, String)> = None;
+    let mut count = 0usize;
     for instance in layout.instances.iter().filter(|i| matches(i)) {
         let mut settings = defaults();
-        for (k, v) in snapshot(instance).as_object()? {
-            settings[k] = v.clone();
+        let Some(obj) = snapshot(instance).as_object().cloned() else {
+            return CalendarSync::None;
+        };
+        for (k, v) in obj {
+            settings[k] = v;
         }
-        let term = term(dir, &instance.id, &settings, date).ok()?;
-        let total = settings["lastWeek"].as_i64()? as i32;
-        let state = (term.start, term.week.clamp(1, total), total);
-        if common.as_ref().is_some_and(|prev| prev != &state) {
-            return None;
+        let Ok(term) = term(dir, &instance.id, &settings, date) else {
+            return CalendarSync::None;
+        };
+        let Some(total) = settings["lastWeek"].as_i64().map(|n| n as i32) else {
+            return CalendarSync::None;
+        };
+        let week = term.week.clamp(1, total);
+        let label = Book::load(dir, &instance.id)
+            .unwrap_or_default()
+            .label(count);
+        count += 1;
+        if let Some((s_start, s_week, s_total, _)) = &common {
+            if *s_start != term.start || *s_week != week || *s_total != total {
+                return CalendarSync::Conflict;
+            }
+        } else {
+            common = Some((term.start, week, total, label));
         }
-        common = Some(state);
     }
-    common.map(|(_, week, total)| (week, total))
+    match common {
+        Some((_, current, total, label)) => CalendarSync::Synced {
+            current,
+            total,
+            source: (count == 1).then_some(label),
+        },
+        None => CalendarSync::None,
+    }
+}
+
+pub fn calendar_week(dir: &Path, layout: &Layout, date: &str) -> Option<(i32, i32)> {
+    match calendar_sync(dir, layout, date) {
+        CalendarSync::Synced { current, total, .. } => Some((current, total)),
+        CalendarSync::None | CalendarSync::Conflict => None,
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -356,6 +397,35 @@ mod tests {
             .insert("firstWeekStart".into(), json!("2026-09-07"));
         layout.instances.push(other);
         assert_eq!(calendar_week(dir, &layout, "2026-12-14"), None);
+        assert_eq!(
+            calendar_sync(dir, &layout, "2026-12-14"),
+            CalendarSync::Conflict
+        );
+        layout.instances.pop();
+        assert_eq!(
+            calendar_sync(dir, &layout, "2026-12-14"),
+            CalendarSync::Synced {
+                current: 16,
+                total: 21,
+                source: Some("课程表 1".into()),
+            }
+        );
+        let mut same = layout.instances[0].clone();
+        same.id = "same".into();
+        layout.instances.push(same);
+        assert_eq!(
+            calendar_sync(dir, &layout, "2026-12-14"),
+            CalendarSync::Synced {
+                current: 16,
+                total: 21,
+                source: None,
+            }
+        );
+        layout.instances.clear();
+        assert_eq!(
+            calendar_sync(dir, &layout, "2026-12-14"),
+            CalendarSync::None
+        );
     }
     #[test]
     fn checks_widget_rules_and_merged_patches() {

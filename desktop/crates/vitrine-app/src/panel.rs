@@ -36,6 +36,7 @@ struct State {
     config: Config,
     /// Instance being edited on the settings page.
     editing: Option<String>,
+    calendar_sync: crate::schedule_manager::CalendarSync,
     schema: Option<SettingsSchema>,
     values: Map<String, Value>,
     /// Keys shown on the settings page, in order (to detect visibility changes).
@@ -126,6 +127,7 @@ impl State {
             layout_stamp: None,
             config: Config::default(),
             editing: None,
+            calendar_sync: crate::schedule_manager::CalendarSync::default(),
             schema: None,
             values: Map::new(),
             shown: Vec::new(),
@@ -150,6 +152,7 @@ impl State {
             layout_stamp: layout_stamp(),
             config: Config::load(&paths::config_path()).unwrap_or_default(),
             editing: None,
+            calendar_sync: crate::schedule_manager::CalendarSync::default(),
             schema: None,
             values: Map::new(),
             shown: Vec::new(),
@@ -387,6 +390,19 @@ fn open_detail(ui: &PanelWindow, st: &mut State, package: &str, widget: &str) {
     );
 }
 
+fn preview_settings_json(st: &State, inst: &Instance) -> String {
+    let mut values = st.values.clone();
+    if inst.package == "dev.classwidget.school-calendar"
+        && inst.widget == "school-calendar"
+        && let crate::schedule_manager::CalendarSync::Synced { current, total, .. } =
+            &st.calendar_sync
+    {
+        values.insert("currentWeek".into(), Value::from(*current));
+        values.insert("totalWeeks".into(), Value::from(*total));
+    }
+    Value::Object(values).to_string()
+}
+
 /// Re-renders the settings-page preview shortly after the last change.
 fn schedule_settings_preview(ui: &PanelWindow, st: &State) {
     let Some(id) = st.editing.clone() else { return };
@@ -396,7 +412,7 @@ fn schedule_settings_preview(ui: &PanelWindow, st: &State) {
     let Some(pkg) = st.package(&inst.package).cloned() else {
         return;
     };
-    let settings = Value::Object(st.values.clone()).to_string();
+    let settings = preview_settings_json(st, &inst);
     let weak = ui.as_weak();
     let counter = st.preview_gen.clone();
     st.preview_timer.start(
@@ -422,6 +438,25 @@ fn schedule_settings_preview(ui: &PanelWindow, st: &State) {
     );
 }
 
+fn instance_display_name(i: &Instance, base: String, schedule_title: Option<&str>) -> String {
+    if crate::schedule_manager::matches(i) {
+        if let Some(title) = schedule_title.filter(|t| !t.is_empty()) {
+            return format!("{base} · {title}");
+        }
+    } else if i.package == "dev.classwidget.countdown"
+        && i.widget == "countdown"
+        && let Some(event) = i
+            .settings
+            .get("eventName")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && *n != "倒计时")
+    {
+        return format!("{base} · {event}");
+    }
+    base
+}
+
 fn instance_rows(st: &State) -> Vec<InstanceRow> {
     st.layout
         .instances
@@ -434,11 +469,19 @@ fn instance_rows(st: &State) -> Vec<InstanceRow> {
             } else {
                 i.monitor.trim_start_matches(r"\\.\").to_string()
             };
+            let base = w
+                .map(|w| w.name.clone())
+                .unwrap_or_else(|| i.widget.clone());
+            let schedule_title = crate::schedule_manager::matches(i)
+                .then(|| {
+                    crate::schedule_manager::Book::load(&paths::data_dir(), &i.id)
+                        .ok()
+                        .map(|b| b.title)
+                })
+                .flatten();
             InstanceRow {
                 id: s(i.id.as_str()),
-                name: s(w
-                    .map(|w| w.name.clone())
-                    .unwrap_or_else(|| i.widget.clone())),
+                name: s(instance_display_name(i, base, schedule_title.as_deref())),
                 detail: s(match pkg {
                     Some(p) => format!("{} · {}×{} · {}", p.manifest.name, i.w, i.h, monitor),
                     None => tf("row.missing_package", &[("id", &i.package)]),
@@ -941,15 +984,60 @@ fn date_setting(row: &mut SettingRow, package: &str) {
     }
 }
 
+fn hidden_setting(st: &State, inst: &Instance, key: &str) -> bool {
+    if crate::schedule_manager::matches(inst) {
+        return matches!(
+            key,
+            "currentWeek"
+                | "firstWeekStart"
+                | "lastWeek"
+                | "lastWeekEnd"
+                | "dataJson"
+                | "showAiPrompt"
+                | "aiPrompt"
+        );
+    }
+    if inst.package == "dev.classwidget.school-calendar" && inst.widget == "school-calendar" {
+        return matches!(
+            st.calendar_sync,
+            crate::schedule_manager::CalendarSync::Synced { .. }
+        ) && matches!(key, "currentWeek" | "totalWeeks");
+    }
+    false
+}
+
+fn adapt_official_row(row: &mut SettingRow, package: &str, widget: &str) {
+    match (package, widget, row.key.as_str()) {
+        ("dev.classwidget.countdown", "countdown", "targetDate") => {
+            row.description = s("通过日历选择目标日期；留空时提示设置日期。");
+        }
+        ("dev.classwidget.countdown", "countdown", "startDate") => {
+            row.description = s("可选。圆环显示从此日至目标时间的剩余比例；留空仅显示轨道。");
+        }
+        ("dev.classwidget.school-calendar", "school-calendar", "currentWeek") => {
+            row.description =
+                s("未联动课程表学期时作为手动兜底，不随自然周自动递增；请勿超过学期总周数。");
+        }
+        _ => {}
+    }
+}
+
 /// Rows for the settings page; also records which keys are shown.
 fn settings_rows(st: &mut State) -> Vec<SettingRow> {
     let mut rows = Vec::new();
     let mut shown = Vec::new();
+    let editing = st
+        .editing
+        .as_deref()
+        .and_then(|id| st.layout.instance(id))
+        .cloned();
     if let Some(schema) = &st.schema {
         for section in &schema.sections {
             let mut title = section.title.clone();
             for (key, def) in &section.settings {
-                if !schema.is_visible(key, &st.values) {
+                if !schema.is_visible(key, &st.values)
+                    || editing.as_ref().is_some_and(|i| hidden_setting(st, i, key))
+                {
                     continue;
                 }
                 let value = st
@@ -959,8 +1047,9 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
                     .unwrap_or_else(|| def.default_value());
                 let enabled = !schema.is_disabled(key, &st.values);
                 let mut row = setting_row(key, def, &value, &title, enabled);
-                if let Some(i) = st.editing.as_deref().and_then(|id| st.layout.instance(id)) {
+                if let Some(i) = &editing {
                     date_setting(&mut row, &i.package);
+                    adapt_official_row(&mut row, &i.package, &i.widget);
                 }
                 rows.push(row);
                 shown.push(key.clone());
@@ -970,6 +1059,62 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
     }
     st.shown = shown;
     rows
+}
+
+fn settings_sync_banner(
+    inst: &Instance,
+    sync: &crate::schedule_manager::CalendarSync,
+) -> (String, String) {
+    if crate::schedule_manager::matches(inst) {
+        return (
+            "课程、教学周、调休与版本由「教学管理 → 课程表」统一管理，此处仅设外观。".into(),
+            "前往课程表管理".into(),
+        );
+    }
+    if inst.package == "dev.classwidget.school-calendar" && inst.widget == "school-calendar" {
+        return match sync {
+            crate::schedule_manager::CalendarSync::Synced {
+                current,
+                total,
+                source,
+            } => {
+                let from = source
+                    .as_deref()
+                    .map(|name| format!("「{name}」"))
+                    .unwrap_or_else(|| "课程表共同学期".into());
+                (
+                    format!(
+                        "当前教学周（第 {current} / {total} 周）已同步自{from}，请在「课程表」调整。"
+                    ),
+                    "调整教学周".into(),
+                )
+            }
+            crate::schedule_manager::CalendarSync::Conflict => (
+                "桌面有多个不同学期的课程表，教学周历暂使用下方手动周数；统一各课表学期后将自动同步。".into(),
+                "统一教学周".into(),
+            ),
+            crate::schedule_manager::CalendarSync::None => (
+                "未检测到课程表，当前使用下方手动周数；添加课程表并设置学期后可自动同步。".into(),
+                String::new(),
+            ),
+        };
+    }
+    (String::new(), String::new())
+}
+
+fn reset_instance_settings(i: &mut Instance, sync: &crate::schedule_manager::CalendarSync) {
+    if crate::schedule_manager::matches(i) {
+        i.settings
+            .retain(|k, _| crate::schedule_manager::KEYS.contains(&k.as_str()));
+    } else if i.package == "dev.classwidget.school-calendar"
+        && i.widget == "school-calendar"
+        && matches!(sync, crate::schedule_manager::CalendarSync::Synced { .. })
+    {
+        i.settings
+            .retain(|k, _| matches!(k.as_str(), "currentWeek" | "totalWeeks"));
+    } else {
+        i.settings = Map::new();
+    }
 }
 
 fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
@@ -989,14 +1134,33 @@ fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
     });
     let mut values = schema.as_ref().map(|s| s.defaults()).unwrap_or_default();
     values.extend(inst.settings.clone());
+    st.calendar_sync = crate::schedule_manager::calendar_sync(
+        &paths::data_dir(),
+        &st.layout,
+        &crate::schedule_manager::today(),
+    );
     st.editing = Some(id.to_string());
     st.schema = schema;
     st.values = values;
-    ui.set_settings_title(s(w.name.as_str()));
+    let schedule_title = crate::schedule_manager::matches(&inst)
+        .then(|| {
+            crate::schedule_manager::Book::load(&paths::data_dir(), &inst.id)
+                .ok()
+                .map(|b| b.title)
+        })
+        .flatten();
+    ui.set_settings_title(s(instance_display_name(
+        &inst,
+        w.name.clone(),
+        schedule_title.as_deref(),
+    )));
     ui.set_settings_subtitle(s(tf(
         "row.settings_subtitle",
         &[("pack", &pkg.manifest.name)],
     )));
+    let (note, action) = settings_sync_banner(&inst, &st.calendar_sync);
+    ui.set_settings_sync_note(s(note));
+    ui.set_settings_sync_action(s(action));
     ui.set_settings(ModelRc::new(VecModel::from(settings_rows(st))));
     ui.set_settings_preview(preview_image(&pkg, &w));
     ui.set_page(4);
@@ -1866,6 +2030,26 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     ui.on_open_settings(with!(|ui, st, id: SharedString| {
         open_settings(&ui, st, &id)
     }));
+    ui.on_open_settings_target(with!(|ui, st| {
+        let Some(id) = st.editing.clone() else { return };
+        let Some(inst) = st.layout.instance(&id).cloned() else {
+            return;
+        };
+        if crate::schedule_manager::matches(&inst) {
+            let index = st
+                .layout
+                .instances
+                .iter()
+                .filter(|i| crate::schedule_manager::matches(i))
+                .position(|i| i.id == id)
+                .unwrap_or(0);
+            course::open_at(&ui, st, index, 0);
+        } else if inst.package == "dev.classwidget.school-calendar"
+            && inst.widget == "school-calendar"
+        {
+            course::open_at(&ui, st, 0, 1);
+        }
+    }));
     ui.on_remove_instance(with!(|ui, st, id: SharedString| {
         let id = id.to_string();
         match st.update_layout(|l| l.instances.retain(|i| i.id != id)) {
@@ -1989,9 +2173,10 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     }));
     ui.on_reset_settings(with!(|ui, st| {
         let Some(id) = st.editing.clone() else { return };
+        let sync = st.calendar_sync.clone();
         let _ = st.update_layout(|l| {
             if let Some(i) = l.instances.iter_mut().find(|i| i.id == id) {
-                i.settings = Map::new();
+                reset_instance_settings(i, &sync);
             }
         });
         open_settings(&ui, st, &id);
@@ -2226,6 +2411,7 @@ mod tests {
             layout_stamp: None,
             config: Config::default(),
             editing: None,
+            calendar_sync: crate::schedule_manager::CalendarSync::default(),
             schema: None,
             values: Map::new(),
             shown: Vec::new(),
@@ -2535,5 +2721,141 @@ mod tests {
             ..Filter::default()
         };
         assert!(f.accepts(&facts[0]));
+    }
+
+    #[test]
+    fn official_widget_settings_filter_app_managed_keys_and_protect_schedule_data() {
+        let mut st = state(
+            Vec::new(),
+            vec![
+                instance("s1", "dev.classwidget.schedule", "schedule", "primary"),
+                instance(
+                    "c1",
+                    "dev.classwidget.school-calendar",
+                    "school-calendar",
+                    "primary",
+                ),
+                instance("d1", "dev.classwidget.countdown", "countdown", "primary"),
+            ],
+        );
+        st.layout.instances[0]
+            .settings
+            .insert("dataJson".into(), Value::String("{\"version\":1}".into()));
+        st.layout.instances[0]
+            .settings
+            .insert("firstWeekStart".into(), Value::String("2026-08-31".into()));
+        st.layout.instances[0]
+            .settings
+            .insert("theme".into(), Value::String("dark".into()));
+        st.layout.instances[1]
+            .settings
+            .insert("currentWeek".into(), Value::from(10));
+        st.layout.instances[1]
+            .settings
+            .insert("dateFormat".into(), Value::String("en".into()));
+        st.layout.instances[2]
+            .settings
+            .insert("eventName".into(), Value::String("高考".into()));
+
+        st.editing = Some("s1".into());
+        st.schema = Some(
+            SettingsSchema::parse(
+                r#"[
+                  { "title": "教学周", "settings": {
+                      "currentWeek": { "type": "number", "default": 15 },
+                      "firstWeekStart": { "type": "string", "default": "" },
+                      "lastWeek": { "type": "number", "default": 21 },
+                      "lastWeekEnd": { "type": "string", "default": "" } } },
+                  { "title": "本地课表", "settings": {
+                      "dataJson": { "type": "string", "default": "" } } },
+                  { "title": "AI", "settings": {
+                      "showAiPrompt": { "type": "boolean", "default": false },
+                      "aiPrompt": { "type": "string", "default": "prompt" } } },
+                  { "title": "视觉设置", "settings": {
+                      "theme": { "type": "string", "default": "auto" },
+                      "color": { "type": "string", "default": "blue" } } }
+                ]"#,
+            )
+            .unwrap(),
+        );
+        let rows = settings_rows(&mut st);
+        assert_eq!(st.shown, vec!["theme", "color"]);
+        assert_eq!(rows[0].section, "视觉设置");
+        assert_eq!(rows[1].section, "");
+
+        let mut sched = st.layout.instances[0].clone();
+        reset_instance_settings(&mut sched, &crate::schedule_manager::CalendarSync::None);
+        assert_eq!(sched.settings["dataJson"], "{\"version\":1}");
+        assert_eq!(sched.settings["firstWeekStart"], "2026-08-31");
+        assert!(!sched.settings.contains_key("theme"));
+
+        st.editing = Some("c1".into());
+        st.schema = Some(
+            SettingsSchema::parse(
+                r#"[
+                  { "title": "基础设置", "settings": {
+                      "currentWeek": { "type": "number", "default": 15 },
+                      "totalWeeks": { "type": "number", "default": 21 },
+                      "showWeekday": { "type": "boolean", "default": true } } }
+                ]"#,
+            )
+            .unwrap(),
+        );
+        st.calendar_sync = crate::schedule_manager::CalendarSync::Synced {
+            current: 16,
+            total: 21,
+            source: Some("高一（3）班".into()),
+        };
+        let rows = settings_rows(&mut st);
+        assert_eq!(st.shown, vec!["showWeekday"]);
+        assert_eq!(rows[0].section, "基础设置");
+        let preview: Value =
+            serde_json::from_str(&preview_settings_json(&st, &st.layout.instances[1])).unwrap();
+        assert_eq!(
+            (
+                preview["currentWeek"].as_i64(),
+                preview["totalWeeks"].as_i64()
+            ),
+            (Some(16), Some(21))
+        );
+
+        let mut cal = st.layout.instances[1].clone();
+        reset_instance_settings(&mut cal, &st.calendar_sync);
+        assert_eq!(cal.settings["currentWeek"], 10);
+        assert!(!cal.settings.contains_key("dateFormat"));
+
+        st.calendar_sync = crate::schedule_manager::CalendarSync::Conflict;
+        let rows = settings_rows(&mut st);
+        assert_eq!(st.shown, vec!["currentWeek", "totalWeeks", "showWeekday"]);
+        assert!(rows[0].description.contains("手动兜底"));
+
+        st.editing = Some("d1".into());
+        st.schema = Some(
+            SettingsSchema::parse(
+                r#"[
+                  { "title": "事件设置", "settings": {
+                      "targetDate": { "type": "string", "default": "", "description": "YYYY-MM-DD" },
+                      "startDate": { "type": "string", "default": "", "description": "YYYY-MM-DD" } } }
+                ]"#,
+            )
+            .unwrap(),
+        );
+        let rows = settings_rows(&mut st);
+        assert!(rows[0].description.contains("日历"));
+        assert!(!rows[0].description.contains("YYYY-MM-DD"));
+        assert!(rows[1].description.contains("可选"));
+
+        assert_eq!(
+            instance_display_name(
+                &st.layout.instances[0],
+                "课程表".into(),
+                Some("高一（3）班")
+            ),
+            "课程表 · 高一（3）班"
+        );
+        assert_eq!(
+            instance_display_name(&st.layout.instances[2], "倒计时".into(), None),
+            "倒计时 · 高考"
+        );
     }
 }

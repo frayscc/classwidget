@@ -1126,6 +1126,8 @@ export component PanelWindow inherits Window {
     in property <[SettingRow]> settings;
     in property <string> settings-title;
     in property <string> settings-subtitle;
+    in property <string> settings-sync-note;
+    in property <string> settings-sync-action;
     in property <image> settings-preview;
     in property <bool> settings-preview-busy;
     in property <bool> settings-preview-light;
@@ -1148,6 +1150,7 @@ export component PanelWindow inherits Window {
 
     callback remove-instance(string);
     callback open-settings(string);
+    callback open-settings-target();
     callback add-widget(string, string);
     callback open-detail(string, string);
     callback choose-size(int);
@@ -2017,6 +2020,32 @@ export component PanelWindow inherits Window {
                         animate opacity { duration: 180ms; }
                     }
                     Rectangle { height: 8px; }
+                    if root.settings-sync-note != "": Card {
+                        min-height: 58px;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: root.settings-sync-note;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if root.settings-sync-action != "": VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: root.settings-sync-action;
+                                    primary: true;
+                                    clicked => { root.open-settings-target(); }
+                                }
+                            }
+                        }
+                    }
                     for row in root.settings: VerticalLayout {
                         spacing: 4px;
                         if row.section != "": Text {
