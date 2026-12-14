@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$DataDirectory = (Join-Path $env:APPDATA 'ClassWidgetDesktop'))
 $ErrorActionPreference='Stop'
 if (Get-Process ClassWidget,ClassWidgetDesktop,vitrine -ErrorAction SilentlyContinue) {

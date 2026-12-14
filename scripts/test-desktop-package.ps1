@@ -6,7 +6,7 @@ $projectRoot=Split-Path -Parent $PSScriptRoot
 $id='ClassWidgetTest'+[guid]::NewGuid().ToString('N')
 $fixture=Join-Path $projectRoot ".local\desktop\$id"
 $target=Join-Path $fixture '安装 测试'
-$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.4.1'
+$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.4.2'
 $key="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $shortcuts=Join-Path ([Environment]::GetFolderPath('Programs')) $id
@@ -23,7 +23,7 @@ if($body.Contains('"ClassWidgetDesktopHost"') -or $body.Contains('$LOCALAPPDATA\
 $body | Set-Content -LiteralPath $script -Encoding utf8
 & (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe') /V2 /INPUTCHARSET UTF8 "/DSOURCE_DIR=$stage" "/DOUTPUT_DIR=$fixture" $script
 if($LASTEXITCODE -ne 0){throw 'Fixture compile failed'}
-$installer=Join-Path $fixture 'ClassWidget-0.4.1-Setup.exe'
+$installer=Join-Path $fixture 'ClassWidget-0.4.2-Setup.exe'
 $binary=Join-Path $target 'ClassWidget.exe'
 $expected=(Get-FileHash -LiteralPath (Join-Path $stage 'ClassWidget.exe')).Hash
 try {

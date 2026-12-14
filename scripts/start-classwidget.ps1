@@ -1,4 +1,4 @@
-# Select an existing profile without copying, resetting, or changing credentials.
+﻿# Select an existing profile without copying, resetting, or changing credentials.
 [CmdletBinding()]
 param([string]$DataDirectory, [string]$Executable = (Join-Path $PSScriptRoot 'ClassWidget.exe'))
 $ErrorActionPreference = 'Stop'

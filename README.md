@@ -2,7 +2,7 @@
 
 ClassWidget — A Desktop Widget Platform for Teachers。
 
-Phase 07 在原生管理窗口新增「教学管理 → 课程表」。管理员解锁后可以在一张表上编辑周一到周五的课程、共用作息、单格单双周、教学周与日期调休，预览 JSON 并确认保存。见[使用与验收](docs/phase07/acceptance.md)。当前分支 `feature/schedule-manager`，基于 `desktop-management-phase06-stable`。
+Phase 07 在原生管理窗口新增「教学管理 → 课程表」。管理员解锁后可以在一张表上编辑周一到周五的课程、共用作息、单格单双周、教学周与日期调休，预览 JSON 并确认保存。日期输入统一使用中文日历，调休按日期列出。在「版本管理」可重命名课表、保存和载入命名版本。见[使用与验收](docs/phase07/acceptance.md)。当前分支 `feature/schedule-manager`，基于 `desktop-management-phase06-stable`。
 
 ```powershell
 npm ci
@@ -15,7 +15,7 @@ npm run pack
 ./scripts/test-desktop-lock.ps1 -Idle
 ```
 
-Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget-0.4.1/ClassWidget.exe)；安装包：[ClassWidget 0.4.1 Setup](desktop/dist/ClassWidget-0.4.1-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.4.1-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
+Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget-0.4.2/ClassWidget.exe)；安装包：[ClassWidget 0.4.2 Setup](desktop/dist/ClassWidget-0.4.2-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.4.2-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
 
 默认数据目录仍为 `%APPDATA%/ClassWidgetDesktop`，保留密码、课表、布局、已安装包及实例存储。以前指定其他目录的测试版须用 `start-classwidget.ps1 -DataDirectory '原目录'` 启动；不复制或重置凭证。管理主题不更改教学组件的主题。
 
