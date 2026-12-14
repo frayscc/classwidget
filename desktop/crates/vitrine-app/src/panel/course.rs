@@ -237,10 +237,19 @@ fn show_term(ui: &PanelWindow, d: &Draft) {
     ui.set_course_first_number(date_number(&start));
     ui.set_course_first(s(start));
 }
-fn date_number(text: &str) -> i32 {
+fn legacy(r: &Value) -> bool {
+    r["holiday"] == true || r["patches"].as_array().is_some_and(|p| !p.is_empty())
+}
+pub(super) fn date_number(text: &str) -> i32 {
     text.replace('-', "")
-        .parse()
-        .unwrap_or_else(|_| model::today().replace('-', "").parse().unwrap_or(20260101))
+        .parse::<i32>()
+        .ok()
+        .filter(|v| {
+            (19000101..=99991231).contains(v)
+                && (1..=12).contains(&(v / 100 % 100))
+                && (1..=31).contains(&(v % 100))
+        })
+        .unwrap_or_else(|| model::today().replace('-', "").parse().unwrap_or(20260101))
 }
 fn iso(text: &str) -> Result<String, String> {
     let v = text
@@ -266,45 +275,30 @@ fn show(ui: &PanelWindow, d: &Draft) {
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let n = (ui.get_course_rule() as usize).min(rules.len().saturating_sub(1));
-    ui.set_course_rule(n as i32);
-    let dates = rules
+    let mut dates = rules
         .iter()
-        .map(|r| {
-            let source = match r["weekday"].as_u64() {
-                _ if r["holiday"] == true => "停课".into(),
-                Some(day) => format!(
-                    "{} · 周{}",
-                    match r["parity"].as_str() {
-                        Some("odd") => "单周",
-                        Some("even") => "双周",
-                        _ => "按日期",
-                    },
-                    ["一", "二", "三", "四", "五"][(day - 1) as usize]
-                ),
-                None => "原课表".into(),
-            };
-            s(format!(
-                "{}    {}",
-                r["date"].as_str().unwrap_or(""),
-                source
-            ))
+        .enumerate()
+        .map(|(key, r)| MakeUpRow {
+            key: key as i32,
+            date: field(r, "date"),
+            number: date_number(r["date"].as_str().unwrap_or("")),
+            weekday: r["weekday"].as_i64().unwrap_or(0) as i32,
+            parity: match r["parity"].as_str() {
+                Some("odd") => 1,
+                Some("even") => 2,
+                _ => 0,
+            },
+            legacy: s(if r["holiday"] == true {
+                "原停课记录"
+            } else if legacy(r) {
+                "原临时调课记录"
+            } else {
+                ""
+            }),
         })
         .collect::<Vec<_>>();
+    dates.sort_by_key(|r| r.number);
     ui.set_course_dates(ModelRc::new(VecModel::from(dates)));
-    if let Some(r) = rules.get(n) {
-        ui.set_course_date_number(date_number(r["date"].as_str().unwrap_or("")));
-        ui.set_course_date(field(r, "date"));
-        ui.set_course_legacy(
-            r["holiday"] == true || r["patches"].as_array().is_some_and(|p| !p.is_empty()),
-        );
-        ui.set_course_source(r["weekday"].as_i64().unwrap_or(0) as i32);
-        ui.set_course_parity(match r["parity"].as_str() {
-            Some("odd") => 1,
-            Some("even") => 2,
-            _ => 0,
-        });
-    }
     let rows = d
         .grid
         .iter()
@@ -558,7 +552,7 @@ pub(super) fn action(
             }
             "weekday" | "parity" => {
                 let r = d.data["exceptions"].get_mut(rule).ok_or("请先添加日期")?;
-                if ui.get_course_legacy() {
+                if legacy(r) {
                     return Err("请先备份旧规则，再移除该日记录".into());
                 }
                 if cmd == "weekday" {
@@ -717,8 +711,13 @@ mod tests {
             json!({"date":"2026-12-19","parity":"even","weekday":4})
         );
         assert!(action(&ui, &mut st, "new-rule", 0, "2026-12-19").is_err());
+        for (date, day) in [("2026-12-26", 1), ("2026-12-05", 4)] {
+            action(&ui, &mut st, "new-rule", 0, date).unwrap();
+            action(&ui, &mut st, "weekday", day, "").unwrap();
+        }
+        assert_eq!(ui.get_course_dates().row_data(0).unwrap().key, 2);
         capture("dates");
-        let position = slint::LogicalPosition::new(310., 255.);
+        let position = slint::LogicalPosition::new(310., 215.);
         let button = platform::PointerEventButton::Left;
         ui.window()
             .dispatch_event(platform::WindowEvent::PointerPressed { position, button });

@@ -1,7 +1,7 @@
 // Vitrine control panel — Windows 11 Fluent layout: navigation pane on the
 // left, pages on the right that cross-fade and slide when you navigate.
 
-import { DatePickerPopup, Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch, TextEdit } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch, TextEdit } from "std-widgets.slint";
 
 // Desktop tokens intentionally use a near-use scale; see desktop/DESIGN.md.
 export global ManagementTokens {
@@ -18,19 +18,89 @@ export global ManagementTokens {
 export struct CourseCell { odd: string, even: string, split: bool }
 export struct CourseRow { number: string, start: string, end: string, cells: [CourseCell] }
 
+export struct MakeUpRow { key: int, date: string, number: int, weekday: int, parity: int, legacy: string }
+
 component CourseDate inherits Rectangle {
     in property <string> text;
-    preferred-width: 140px; height: 34px;
     in property <int> initial;
+    in property <int> today;
+    in property <bool> monday-only;
+    in property <bool> available: true;
     callback picked(string);
-    Button { width: 100%; text: root.text; clicked => { picker.show(); } }
-    picker := DatePickerPopup {
-        title: "选择日期";
-        date: {year:floor(root.initial/10000),month:mod(floor(root.initial/100),100),day:mod(root.initial,100)};
-        accepted(date) => { root.picked(date.year + "-" + date.month + "-" + date.day); }
+    preferred-width: 140px; height: 34px;
+    private property <int> year;
+    private property <int> month;
+    private property <int> selected;
+    private property <bool> leap: mod(year,4) == 0 && (mod(year,100) != 0 || mod(year,400) == 0);
+    private property <int> count: month == 2 ? (leap ? 29 : 28) : (month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31);
+    // Days since Monday, 1 January 1 in the Gregorian calendar.
+    private property <int> y0: year - 1;
+    private property <int> before: floor((367 * month - 362) / 12) - (month < 3 ? 0 : leap ? 1 : 2);
+    private property <int> offset: mod(y0 * 365 + floor(y0 / 4) - floor(y0 / 100) + floor(y0 / 400) + before, 7);
+    pure function pad(n: int) -> string { return (n < 10 ? "0" : "") + n; }
+    function jump(n: int) {
+        root.year = floor(n / 10000);
+        root.month = mod(floor(n / 100),100);
+        root.selected = mod(n,100);
+        if (root.monday-only && mod(root.selected + root.offset - 1,7) != 0) { root.selected = 0; }
+    }
+    function move-month(delta: int) {
+        root.selected = 0;
+        if (root.month + delta < 1) { root.month = 12; root.year -= 1; }
+        else if (root.month + delta > 12) { root.month = 1; root.year += 1; }
+        else { root.month += delta; }
+    }
+    Button { width: 100%; text: root.text; enabled: root.available; clicked => { root.jump(root.initial); picker.show(); } }
+    picker := PopupWindow {
+        width: 368px; height: 378px; y: root.height;
+        Rectangle {
+            background: Palette.alternate-background;
+            border-radius: ManagementTokens.radius; border-width: 1px; border-color: Palette.border;
+            VerticalLayout {
+                padding: 14px; spacing: 6px;
+                Text { text: root.monday-only ? "选择首周周一" : "选择日期"; height: 24px; font-size: 16px; font-weight: 600; }
+                HorizontalLayout {
+                    height: 32px; spacing: 4px;
+                    Button { text: "上月"; enabled: root.year > 1900 || root.month > 1; clicked => { root.move-month(-1); } }
+                    SpinBox { width: 116px; minimum: 1900; maximum: 9999; value: root.year; edited(n) => { root.year = n; root.selected = 0; } }
+                    Text { width: 56px; text: "年 " + root.month + "月"; vertical-alignment: center; }
+                    Button { text: "下月"; enabled: root.year < 9999 || root.month < 12; clicked => { root.move-month(1); } }
+                }
+                HorizontalLayout {
+                    height: 22px;
+                    for day in ["一","二","三","四","五","六","日"]: Text { text: day; horizontal-alignment: center; color: Palette.foreground.with-alpha(0.65); }
+                }
+                Rectangle {
+                    for num[i] in 42: day-cell := Rectangle {
+                        property <int> day: i - root.offset + 1;
+                        property <bool> valid: day >= 1 && day <= root.count;
+                        property <bool> allowed: valid && (!root.monday-only || mod(i,7) == 0);
+                        property <bool> chosen: allowed && day == root.selected;
+                        width: parent.width / 7; height: parent.height / 6;
+                        x: mod(i,7) * self.width; y: floor(i / 7) * self.height;
+                        Rectangle {
+                            width: 32px; height: 32px; border-radius: 16px;
+                            background: parent.chosen ? ManagementTokens.blue : (pointer.has-hover && parent.allowed ? ManagementTokens.blue.with-alpha(0.12) : transparent);
+                            border-width: 1px;
+                            border-color: parent.valid && root.year * 10000 + root.month * 100 + parent.day == root.today ? ManagementTokens.blue : transparent;
+                            Text { text: day-cell.valid ? "" + day-cell.day : "";
+                                color: day-cell.chosen ? (ManagementTokens.dark ? #102338 : #ffffff) : Palette.foreground.with-alpha(day-cell.allowed ? 1 : 0.28);
+                                horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        pointer := TouchArea { enabled: parent.allowed; clicked => { root.selected = parent.day; } }
+                    }
+                }
+                HorizontalLayout { height: 32px; spacing: 6px;
+                    Button { text: root.monday-only ? "本周" : "今天"; clicked => { root.jump(root.today); if (root.monday-only) { root.selected = mod(root.today,100) - mod(mod(root.today,100) + root.offset - 1,7); if (root.selected < 1) { root.move-month(-1); root.selected = root.count - mod(root.count + root.offset - 1,7); } } } }
+                    Rectangle {}
+                    Button { text: "取消"; clicked => { picker.close(); } }
+                    Button { text: "确定"; primary: true; enabled: root.selected >= 1 && root.selected <= root.count;
+                        clicked => { picker.close(); root.picked(root.year + "-" + root.pad(root.month) + "-" + root.pad(root.selected)); } }
+                }
+            }
+        }
     }
 }
-
 
 export struct InstanceRow {
     id: string,
@@ -153,7 +223,7 @@ component PackAvatar inherits Rectangle {
     }
 }
 
-// kind: 0 switch, 1 integer, 2 text, 3 choice, 4 decimal
+// kind: 0 switch, 1 integer, 2 text, 3 choice, 4 decimal, 5 date
 export struct SettingRow {
     key: string,
     section: string,
@@ -166,6 +236,8 @@ export struct SettingRow {
     max: int,
     step: int,
     text-value: string,
+    date-number: int,
+    today-number: int,
     options: [string],
     selected: int,
     enabled: bool,
@@ -1107,20 +1179,15 @@ export component PanelWindow inherits Window {
     in property <string> course-detail-label;
     in property <string> course-odd;
     in property <string> course-other;
-    in property <[string]> course-dates;
+    in property <[MakeUpRow]> course-dates;
     in-out property <int> course-rule;
     in property <int> course-first-number;
-    in property <int> course-date-number;
     in property <int> course-today;
     in-out property <bool> course-even;
     in property <int> course-tab;
     in property <string> course-week-label;
     in property <int> course-last;
     in property <string> course-first;
-    in property <string> course-date;
-    in property <int> course-source;
-    in property <int> course-parity;
-    in property <bool> course-legacy;
     in-out property <string> course-json;
     callback navigated();
     callback set-theme(int);
@@ -1427,7 +1494,7 @@ export component PanelWindow inherits Window {
                             Caption { text: "按首周周一自动计算周次和单双周。桌面校历跟随课程表，末周在周日结束。"; }
                             HorizontalLayout { spacing: 16px; alignment: start;
                                 Text { text: "首周周一"; width: 90px; vertical-alignment: center; }
-                                CourseDate { width: 165px; text: root.course-first; initial: root.course-first-number;
+                                CourseDate { width: 165px; text: root.course-first; initial: root.course-first-number; today: root.course-today; monday-only: true;
                                     picked(t) => { root.course-action("firstWeekStart",0,t); } }
                             }
                             HorizontalLayout { spacing: 16px; alignment: start;
@@ -1436,31 +1503,34 @@ export component PanelWindow inherits Window {
                             }
                         }
                         if root.course-tab == 2: VerticalLayout {
-                            spacing: 16px; alignment: start; vertical-stretch: 1;
-                            HorizontalLayout { spacing: 10px;
-                                SectionTitle { text: "按日期调休"; }
+                            spacing: 12px; vertical-stretch: 1;
+                            HorizontalLayout { spacing: 10px; height: 34px;
+                                SectionTitle { text: "调休记录 · " + root.course-dates.length; }
                                 Rectangle {}
-                                CourseDate { text: "添加调休日期"; initial: root.course-today;
+                                CourseDate { text: "添加调休日期"; initial: root.course-today; today: root.course-today;
                                     picked(t) => { root.course-action("new-rule",0,t); } }
                             }
-                            if root.course-dates.length == 0: Caption { text: "还没有调休。选一个日期，再指定当天使用哪一周、星期几的课表。"; }
-                            if root.course-dates.length > 0: VerticalLayout { spacing: 16px;
-                                HorizontalLayout { spacing: 10px;
-                                    ComboBox { model: root.course-dates; current-index: root.course-rule;
-                                        selected => { root.course-rule = self.current-index; root.course-action("view",0,""); } }
-                                    Button { text: "移除该日记录"; clicked => { root.course-action("del-rule",0,""); } }
+                            if root.course-dates.length == 0: Caption { text: "还没有调休。选择日期，再指定当天使用哪一周、星期几的课表。"; }
+                            ScrollView {
+                                VerticalLayout { padding-right: 12px; spacing: 6px; alignment: start;
+                                    for rule in root.course-dates: Card {
+                                        height: 58px;
+                                        HorizontalLayout { padding: 12px; spacing: 8px;
+                                            CourseDate { width: 130px; text: rule.date; initial: rule.number; today: root.course-today; available: rule.legacy == "";
+                                                picked(t) => { root.course-rule = rule.key; root.course-action("date",0,t); } }
+                                            if rule.legacy != "": Text { text: rule.legacy; vertical-alignment: center; }
+                                            if rule.legacy == "": HorizontalLayout { spacing: 8px;
+                                                Text { text: "使用"; vertical-alignment: center; }
+                                                ComboBox { model: ["单周","双周"]; current-index: rule.parity - 1;
+                                                    selected => { root.course-rule = rule.key; root.course-action("parity",self.current-index,""); } }
+                                                ComboBox { model: ["周一","周二","周三","周四","周五"]; current-index: rule.weekday - 1;
+                                                    selected => { root.course-rule = rule.key; root.course-action("weekday",self.current-index,""); } }
+                                                Text { text: "课表"; vertical-alignment: center; }
+                                            }
+                                            Button { text: "移除"; clicked => { root.course-rule = rule.key; root.course-action("del-rule",0,""); } }
+                                        }
+                                    }
                                 }
-                                if !root.course-legacy: HorizontalLayout { spacing: 8px;
-                                    CourseDate { text: root.course-date; initial: root.course-date-number; width: 132px;
-                                        picked(t) => { root.course-action("date",0,t); } }
-                                    Text { text: "使用"; vertical-alignment: center; }
-                                    ComboBox { model: ["单周","双周"]; current-index: root.course-parity - 1;
-                                        selected => { root.course-action("parity",self.current-index,""); } }
-                                    ComboBox { model: ["周一","周二","周三","周四","周五"]; current-index: root.course-source - 1;
-                                        selected => { root.course-action("weekday",self.current-index,""); } }
-                                    Text { text: "的课表"; vertical-alignment: center; }
-                                }
-                                if root.course-legacy: Caption { text: "此日已有停课或临时调课，原记录已保留。若要改为整日调休，先导出备份，再移除并重新添加。"; }
                             }
                         }
                         if root.course-tab == 3: VerticalLayout {
@@ -1952,6 +2022,13 @@ export component PanelWindow inherits Window {
                                         value: row.int-value;
                                         edited(v) => { root.set-int(row.key, v); }
                                     }
+                                }
+                                if row.kind == 5: HorizontalLayout {
+                                    spacing: 6px; alignment: center;
+                                    CourseDate { width: 148px; text: row.text-value == "" ? "选择日期" : row.text-value;
+                                        initial: row.date-number; today: row.today-number; monday-only: row.key == "firstWeekStart"; available: row.enabled;
+                                        picked(t) => { root.set-text(row.key,t); } }
+                                    Button { width: 66px; text: "清空"; enabled: row.enabled && row.text-value != ""; clicked => { root.set-text(row.key,""); } }
                                 }
                                 if row.kind == 2 || row.kind == 4: VerticalLayout {
                                     alignment: center;

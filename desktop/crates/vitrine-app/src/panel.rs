@@ -927,6 +927,20 @@ fn setting_row(
     row
 }
 
+fn date_setting(row: &mut SettingRow, package: &str) {
+    if row.kind == 2
+        && matches!(
+            (package, row.key.as_str()),
+            ("dev.classwidget.countdown", "targetDate" | "startDate")
+                | ("dev.classwidget.schedule", "firstWeekStart" | "lastWeekEnd")
+        )
+    {
+        row.kind = 5;
+        row.date_number = course::date_number(row.text_value.as_str());
+        row.today_number = course::date_number(&crate::schedule_manager::today());
+    }
+}
+
 /// Rows for the settings page; also records which keys are shown.
 fn settings_rows(st: &mut State) -> Vec<SettingRow> {
     let mut rows = Vec::new();
@@ -944,7 +958,11 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
                     .cloned()
                     .unwrap_or_else(|| def.default_value());
                 let enabled = !schema.is_disabled(key, &st.values);
-                rows.push(setting_row(key, def, &value, &title, enabled));
+                let mut row = setting_row(key, def, &value, &title, enabled);
+                if let Some(i) = st.editing.as_deref().and_then(|id| st.layout.instance(id)) {
+                    date_setting(&mut row, &i.package);
+                }
+                rows.push(row);
                 shown.push(key.clone());
                 title.clear();
             }
@@ -1033,7 +1051,9 @@ fn apply_setting(ui: &PanelWindow, st: &mut State, key: &str, value: Value) {
     for (i, mut row) in rows.into_iter().enumerate() {
         if row.key.as_str() == key {
             row.error = s(error.as_str());
-            if let Some(old) = model.row_data(i) {
+            if row.kind != 5
+                && let Some(old) = model.row_data(i)
+            {
                 // Keep what the user typed, even if invalid.
                 row.text_value = old.text_value;
             }
@@ -2328,6 +2348,28 @@ mod tests {
         assert_eq!(row.text_value, "");
     }
 
+    #[test]
+    fn teaching_dates_use_picker_without_changing_times_or_other_packages() {
+        let d = def(serde_json::json!({"type":"string"}));
+        for (pkg, key) in [
+            ("dev.classwidget.countdown", "targetDate"),
+            ("dev.classwidget.countdown", "startDate"),
+            ("dev.classwidget.schedule", "firstWeekStart"),
+            ("dev.classwidget.schedule", "lastWeekEnd"),
+        ] {
+            let mut row = setting_row(key, &d, &Value::from("2028-02-29"), "", true);
+            date_setting(&mut row, pkg);
+            assert_eq!((row.kind, row.date_number), (5, 20280229));
+        }
+        for (pkg, key) in [
+            ("dev.classwidget.countdown", "targetTime"),
+            ("other", "targetDate"),
+        ] {
+            let mut row = setting_row(key, &d, &Value::Null, "", true);
+            date_setting(&mut row, pkg);
+            assert_eq!(row.kind, 2);
+        }
+    }
     #[test]
     fn option_rows() {
         let d = def(serde_json::json!({
