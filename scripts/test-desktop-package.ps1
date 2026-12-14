@@ -2,12 +2,11 @@
 param()
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
-if(Get-Process ClassWidget,ClassWidgetDesktop -ErrorAction SilentlyContinue){throw '请先关闭 ClassWidget，再进行安装回归。'}
 # Build the release script under unique test identities, even on an installed PC.
 $id='ClassWidgetTest'+[guid]::NewGuid().ToString('N')
 $fixture=Join-Path $projectRoot ".local\desktop\$id"
 $target=Join-Path $fixture '安装 测试'
-$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.4.0'
+$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.4.1'
 $key="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $shortcuts=Join-Path ([Environment]::GetFolderPath('Programs')) $id
@@ -15,13 +14,16 @@ New-Item -ItemType Directory -Path $fixture | Out-Null
 $source=Join-Path $projectRoot 'desktop\installer\classwidget.nsi'
 $script=Join-Path $fixture 'fixture.nsi'
 $body=Get-Content -Raw -LiteralPath $source -Encoding utf8
+# The fixture only installs files under a new GUID and never launches a host.
+# Match only its own window class, just as we isolate its registry and shortcuts.
+$body=$body.Replace('"ClassWidgetDesktopHost"',('"'+$id+'Host"'))
 $body=$body.Replace('Uninstall\ClassWidget"', ('Uninstall\'+$id+'"')).Replace('$SMPROGRAMS\ClassWidget', ('$SMPROGRAMS\'+$id)).Replace('"ClassWidgetDesktop"',('"'+$id+'"')).Replace('$LOCALAPPDATA\Programs\ClassWidget', $target)
 $body=$body.Replace('..\assets\',(Join-Path $projectRoot 'desktop\assets\')).Replace('..\LICENSE',(Join-Path $projectRoot 'desktop\LICENSE'))
-if($body.Contains('Uninstall\ClassWidget"') -or $body.Contains('$SMPROGRAMS\ClassWidget\') -or $body.Contains('"ClassWidgetDesktop"')){throw 'Fixture namespace isolation failed'}
+if($body.Contains('"ClassWidgetDesktopHost"') -or $body.Contains('$LOCALAPPDATA\Programs\ClassWidget') -or $body.Contains('Uninstall\ClassWidget"') -or $body.Contains('$SMPROGRAMS\ClassWidget\') -or $body.Contains('"ClassWidgetDesktop"')){throw 'Fixture namespace isolation failed'}
 $body | Set-Content -LiteralPath $script -Encoding utf8
 & (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe') /V2 /INPUTCHARSET UTF8 "/DSOURCE_DIR=$stage" "/DOUTPUT_DIR=$fixture" $script
 if($LASTEXITCODE -ne 0){throw 'Fixture compile failed'}
-$installer=Join-Path $fixture 'ClassWidget-0.4.0-Setup.exe'
+$installer=Join-Path $fixture 'ClassWidget-0.4.1-Setup.exe'
 $binary=Join-Path $target 'ClassWidget.exe'
 $expected=(Get-FileHash -LiteralPath (Join-Path $stage 'ClassWidget.exe')).Hash
 try {

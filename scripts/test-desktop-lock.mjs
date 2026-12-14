@@ -8,7 +8,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2);
-const exe=path.resolve(args.includes('--exe')?args[args.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.4.0/ClassWidget.exe'));
+const exe=path.resolve(args.includes('--exe')?args[args.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.4.1/ClassWidget.exe'));
 const uiPause=args.includes('--ui-pause'), idle=args.includes('--idle'), noEdit=args.includes('--no-edit');
 const profile=path.join(root,'.local/desktop',`lock-integration-${randomBytes(8).toString('hex')}`);
 await fs.mkdir(profile,{recursive:true});
