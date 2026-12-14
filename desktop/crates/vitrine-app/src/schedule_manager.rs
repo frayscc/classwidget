@@ -168,6 +168,149 @@ impl Change {
         Ok(layout)
     }
 }
+
+// Named snapshots are separate from the widget schema and the desktop layout.
+// The revision protects both the name and the indices displayed in the list.
+#[derive(Serialize, Deserialize, Default)]
+pub struct Book {
+    pub revision: u64,
+    pub title: String,
+    pub copies: Vec<CopyEntry>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct CopyEntry {
+    pub name: String,
+    pub created: String,
+    pub settings: Value,
+}
+
+fn book_path(dir: &Path, id: &str) -> std::path::PathBuf {
+    use sha2::{Digest, Sha256};
+    dir.join("schedule-versions")
+        .join(format!("{:x}.json", Sha256::digest(id.as_bytes())))
+}
+
+impl Book {
+    pub fn load(dir: &Path, id: &str) -> Result<Self, String> {
+        match std::fs::read(book_path(dir, id)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes).map_err(|_| "版本文件格式异常，已保留原文件".into())
+            }
+            Err(e) => Err(format!("无法读取版本文件，{e}")),
+        }
+    }
+    pub fn label(&self, n: usize) -> String {
+        if self.title.is_empty() {
+            format!("课程表 {}", n + 1)
+        } else {
+            self.title.clone()
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct BookEdit {
+    pub id: String,
+    pub revision: u64,
+    pub op: BookOp,
+}
+#[derive(Serialize, Deserialize)]
+pub enum BookOp {
+    Title(String),
+    Capture(String, Value),
+    Rename(usize, String),
+    Delete(usize),
+}
+fn checked_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 32 || name.chars().any(char::is_control) {
+        return Err("请填写 1 至 32 个字符的单行名称".into());
+    }
+    Ok(name.to_owned())
+}
+impl BookEdit {
+    pub fn prepare(self, dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>), String> {
+        let layout = Layout::load(&dir.join("layout.json")).map_err(|e| e.to_string())?;
+        let entry = layout
+            .instance(&self.id)
+            .filter(|i| matches(i))
+            .ok_or("课程表已移除")?;
+        let mut book = Book::load(dir, &self.id)?;
+        if book.revision != self.revision {
+            return Err("版本列表已变化，请重新载入".into());
+        }
+        let unique = |raw: &str, except: Option<usize>| -> Result<String, String> {
+            let name = checked_name(raw)?;
+            if book
+                .copies
+                .iter()
+                .enumerate()
+                .any(|(k, c)| Some(k) != except && c.name == name)
+            {
+                return Err("版本名称已存在".into());
+            }
+            Ok(name)
+        };
+        match self.op {
+            BookOp::Title(raw) => {
+                let title = checked_name(&raw)?;
+                for (n, i) in layout.instances.iter().filter(|i| matches(i)).enumerate() {
+                    if i.id != self.id && Book::load(dir, &i.id)?.label(n) == title {
+                        return Err("已有同名课程表".into());
+                    }
+                }
+                book.title = title;
+            }
+            BookOp::Capture(raw, original) => {
+                let name = unique(&raw, None)?;
+                if snapshot(entry) != original {
+                    return Err("课表已变化，请重新载入后再保存版本".into());
+                }
+                let mut settings = defaults();
+                for key in KEYS {
+                    if let Some(v) = original.get(key) {
+                        settings[key] = v.clone();
+                    }
+                }
+                if settings["dataJson"] == "" {
+                    settings["dataJson"] = json!(sample()?.to_string());
+                }
+                let change = Change {
+                    id: self.id.clone(),
+                    original,
+                    settings,
+                };
+                change.validate(dir)?;
+                let mut settings = change.settings;
+                settings["firstWeekStart"] = json!(term(dir, &self.id, &settings, &today())?.start);
+                book.copies.insert(
+                    0,
+                    CopyEntry {
+                        name,
+                        created: today(),
+                        settings,
+                    },
+                );
+            }
+            BookOp::Rename(index, raw) => {
+                let name = unique(&raw, Some(index))?;
+                book.copies.get_mut(index).ok_or("版本不存在")?.name = name;
+            }
+            BookOp::Delete(index) => {
+                if index >= book.copies.len() {
+                    return Err("版本不存在".into());
+                }
+                book.copies.remove(index);
+            }
+        }
+        book.revision = book.revision.checked_add(1).ok_or("版本号超出范围")?;
+        Ok((
+            book_path(dir, &self.id),
+            serde_json::to_vec(&book).map_err(|e| e.to_string())?,
+        ))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,7 +326,7 @@ mod tests {
 
     #[test]
     fn saved_calibration_advances_without_changing_the_old_setting() {
-        let dir = std::env::temp_dir().join(classroom_security::random_nonce());
+        let dir = std::env::temp_dir().join(classroom_security::random_nonce().replace('/', "_"));
         std::fs::create_dir_all(dir.join("storage")).unwrap();
         let file = dir.join("storage/demo.json");
         let monday=20794 /* Monday 2026-12-07, days since Unix epoch */;
@@ -234,7 +377,7 @@ mod tests {
     }
     #[test]
     fn save_merges_layout_and_rejects_stale_data() {
-        let dir = std::env::temp_dir().join(classroom_security::random_nonce());
+        let dir = std::env::temp_dir().join(classroom_security::random_nonce().replace('/', "_"));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("layout.json");
         let mut layout:Layout=serde_json::from_value(json!({"instances":[{"id":"demo","package":"dev.classwidget.schedule","widget":"schedule","monitor":"primary","x":3,"y":2,"w":6,"h":14,"settings":{"theme":"dark"}}]})).unwrap();

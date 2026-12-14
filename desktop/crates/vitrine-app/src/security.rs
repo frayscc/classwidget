@@ -77,6 +77,7 @@ pub enum Op {
     Activity,
     SaveLayout(Layout),
     SaveSchedule(Box<crate::schedule_manager::Change>),
+    ScheduleBook(crate::schedule_manager::BookEdit),
     SaveConfig(Config),
     SaveGallery(Prefs),
     Install(String),
@@ -289,6 +290,11 @@ fn dispatch_with_activity(
                     return Ok(status(&mut a));
                 }
                 Op::Activity => {}
+                Op::ScheduleBook(edit) => {
+                    let (file, bytes) = edit.prepare(&data_dir)?;
+                    m.authorize(session).map_err(error)?;
+                    vitrine_widgets::atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
+                }
                 Op::SaveSchedule(change) => {
                     let layout = change.prepare(&data_dir)?;
                     m.authorize(session).map_err(error)?;
@@ -553,7 +559,7 @@ mod tests {
         let password = classroom_security::random_nonce();
         let dir = std::env::temp_dir().join(format!(
             "classwidget-security-{}",
-            classroom_security::random_nonce()
+            classroom_security::random_nonce().replace('/', "_")
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let a = Authority {
@@ -579,7 +585,10 @@ mod tests {
     fn schedule_ipc_in_private_process() {
         const KEY: &str = "CW_TEST_SCHEDULE_PROFILE";
         let Ok(name) = std::env::var(KEY) else {
-            let name = format!("cw-schedule-{}", classroom_security::random_nonce());
+            let name = format!(
+                "cw-schedule-{}",
+                classroom_security::random_nonce().replace('/', "_")
+            );
             let dir = std::env::temp_dir().join(&name);
             let result = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -633,6 +642,15 @@ mod tests {
                 settings,
             }))
         };
+        use crate::schedule_manager::{Book, BookEdit, BookOp, snapshot};
+        let edit = |revision, op| {
+            Op::ScheduleBook(BookEdit {
+                id: "demo".into(),
+                revision,
+                op,
+            })
+        };
+        assert!(request(edit(0, BookOp::Title("测试班".into())), None).is_err());
         assert!(request(save(), None).is_err());
         let old = request(Op::Unlock(password.clone()), None).unwrap()["session"].as_u64();
         request(Op::Lock, None).unwrap();
@@ -642,6 +660,28 @@ mod tests {
         request(save(), active).unwrap();
         assert!(request(save(), active).is_err());
         let saved = Layout::load(&path).unwrap();
+        let data = std::fs::read(&path).unwrap();
+        let original = snapshot(&saved.instances[0]);
+        assert!(request(edit(0, BookOp::Title("旧会话".into())), old).is_err());
+        request(edit(0, BookOp::Title("高一三班".into())), active).unwrap();
+        request(
+            edit(1, BookOp::Capture("秋季".into(), original.clone())),
+            active,
+        )
+        .unwrap();
+        let book = Book::load(&sandbox.0, "demo").unwrap();
+        assert_eq!(book.title, "高一三班");
+        assert_eq!(book.copies[0].settings["dataJson"], original["dataJson"]);
+        assert!(request(edit(2, BookOp::Capture("秋季".into(), original)), active).is_err());
+        assert!(request(edit(1, BookOp::Delete(0)), active).is_err());
+        request(edit(2, BookOp::Rename(0, "期末".into())), active).unwrap();
+        assert_eq!(
+            Book::load(&sandbox.0, "demo").unwrap().copies[0].name,
+            "期末"
+        );
+        request(edit(3, BookOp::Delete(0)), active).unwrap();
+        assert!(Book::load(&sandbox.0, "demo").unwrap().copies.is_empty());
+        assert_eq!(data, std::fs::read(&path).unwrap());
         assert_eq!(saved.instances[0].settings["theme"], "dark");
         assert_eq!(
             crate::schedule_manager::calendar_week(&sandbox.0, &saved, "2026-12-14"),

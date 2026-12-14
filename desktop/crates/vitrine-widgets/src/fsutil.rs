@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::Result;
 
 /// Writes `bytes` to a sibling temp file, then renames it over `path`.
-pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

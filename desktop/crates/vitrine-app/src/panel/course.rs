@@ -4,6 +4,7 @@ use serde_json::json;
 
 #[derive(Default)]
 pub(super) struct Draft {
+    book: model::Book,
     grid: Vec<Slot>,
     today: String,
     id: String,
@@ -29,7 +30,11 @@ fn list(ui: &PanelWindow, st: &State) -> Vec<Instance> {
         entries
             .iter()
             .enumerate()
-            .map(|(n, i)| s(format!("课程表 {} · {}", n + 1, i.id)))
+            .map(|(n, i)| {
+                s(model::Book::load(&paths::data_dir(), &i.id)
+                    .unwrap_or_default()
+                    .label(n))
+            })
             .collect::<Vec<_>>(),
     )));
     entries
@@ -64,7 +69,10 @@ pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
     ui.set_course_rule(0);
     ui.set_course_ready(true);
     let data = data.unwrap_or(Value::Null);
+    let book = model::Book::load(&paths::data_dir(), &i.id);
+    let book_error = book.as_ref().err().cloned();
     st.course = Draft {
+        book: book.unwrap_or_default(),
         id: i.id.clone(),
         original,
         today: model::today(),
@@ -75,12 +83,96 @@ pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
         invalid,
         ..Default::default()
     };
-    ui.set_course_message(s(if invalid {
+    show_book(ui, &st.course.book);
+    ui.set_course_message(s(if let Some(e) = book_error.as_deref() {
+        e
+    } else if invalid {
         "原课表无法解析。请先复制原文备份，再修正并预览。"
     } else {
         ""
     }));
     show(ui, &st.course);
+}
+fn show_book(ui: &PanelWindow, book: &model::Book) {
+    ui.set_book_title(s(book.label(ui.get_course_instance().max(0) as usize)));
+    ui.set_book_new(s(""));
+    ui.set_book_copies(ModelRc::new(VecModel::from(
+        book.copies
+            .iter()
+            .map(|c| CopyRow {
+                name: s(c.name.as_str()),
+                created: s(c.created.as_str()),
+            })
+            .collect::<Vec<_>>(),
+    )));
+}
+
+fn manage_book(
+    ui: &PanelWindow,
+    d: &mut Draft,
+    cmd: &str,
+    idx: usize,
+    text: &str,
+) -> Result<(), String> {
+    use model::{BookEdit, BookOp};
+    if d.dirty {
+        return Err("请先保存或放弃当前草稿".into());
+    }
+    let confirmation = format!("delete-{idx}");
+    if cmd == "book-delete" && d.pending != confirmation {
+        let copy = d.book.copies.get(idx).ok_or("版本不存在")?;
+        d.pending = confirmation;
+        ui.set_course_pending(s(d.pending.as_str()));
+        ui.set_course_message(s(format!(
+            "再次点击删除将永久移除「{}」，桌面课表保持不变。",
+            copy.name
+        )));
+        return Ok(());
+    }
+    d.pending.clear();
+    ui.set_course_pending(s(""));
+    let op = match cmd {
+        "book-title" => BookOp::Title(text.into()),
+        "book-copy" => BookOp::Capture(text.into(), d.original.clone()),
+        "book-rename" => BookOp::Rename(idx, text.into()),
+        "book-delete" => BookOp::Delete(idx),
+        "book-load" => {
+            let copy = d.book.copies.get(idx).ok_or("版本不存在")?;
+            let raw = copy.settings["dataJson"].as_str().ok_or("版本数据缺失")?;
+            model::parse_error(raw)?;
+            let data = serde_json::from_str(raw).map_err(|_| "版本内容无法解析")?;
+            d.grid = grid(&data);
+            d.data = data;
+            d.settings = copy.settings.clone();
+            d.restored = true;
+            d.dirty = true;
+            d.invalid = false;
+            ui.set_course_tab(0);
+            show(ui, d);
+            ui.set_course_message(s(format!(
+                "已载入「{}」到草稿，确认保存后才会替换桌面课表。",
+                copy.name
+            )));
+            return Ok(());
+        }
+        _ => return Err("版本操作无效".into()),
+    };
+    crate::security::mutate(crate::security::Op::ScheduleBook(BookEdit {
+        id: d.id.clone(),
+        revision: d.book.revision,
+        op,
+    }))?;
+    d.book = model::Book::load(&paths::data_dir(), &d.id)?;
+    show_book(ui, &d.book);
+    ui.get_course_instances()
+        .set_row_data(ui.get_course_instance() as usize, ui.get_book_title());
+    ui.set_course_message(s(match cmd {
+        "book-title" => "已更新课程表名称",
+        "book-copy" => "已另存当前课表、学期和调休记录",
+        "book-rename" => "已更新版本名称",
+        _ => "已删除该版本",
+    }));
+    Ok(())
 }
 fn valid_shape(raw: &str) -> bool {
     model::parse_error(raw).is_ok()
@@ -403,6 +495,9 @@ pub(super) fn action(
         open(ui, st, idx);
         return Ok(());
     }
+    if cmd.starts_with("book-") {
+        return manage_book(ui, d, cmd, idx, text);
+    }
     if cmd == "cancel" {
         d.pending.clear();
         ui.set_course_pending(s(""));
@@ -717,13 +812,93 @@ mod tests {
         }
         assert_eq!(ui.get_course_dates().row_data(0).unwrap().key, 2);
         capture("dates");
-        let position = slint::LogicalPosition::new(310., 215.);
-        let button = platform::PointerEventButton::Left;
-        ui.window()
-            .dispatch_event(platform::WindowEvent::PointerPressed { position, button });
-        ui.window()
-            .dispatch_event(platform::WindowEvent::PointerReleased { position, button });
+        action(&ui, &mut st, "tab", 4, "").unwrap();
+        st.course.dirty = false;
+        st.course.book.title = "高一（3）班".into();
+        for name in ["冬季作息", "秋季常规课表"] {
+            let mut cfg = st.course.settings.clone();
+            cfg["dataJson"] = json!(st.course.data.to_string());
+            st.course.book.copies.push(model::CopyEntry {
+                name: name.into(),
+                created: "2026-12-14".into(),
+                settings: cfg,
+            });
+        }
+        show_book(&ui, &st.course.book);
+        ui.get_course_instances()
+            .set_row_data(0, ui.get_book_title());
+        show(&ui, &st.course);
+        capture("versions");
+        action(&ui, &mut st, "book-load", 0, "").unwrap();
+        assert!(st.course.dirty && st.course.restored);
+        assert_eq!(st.course.data["exceptions"].as_array().unwrap().len(), 3);
+        assert!(action(&ui, &mut st, "book-load", 1, "").is_err());
+        action(&ui, &mut st, "tab", 2, "").unwrap();
+        capture("dates");
+        let click = |x, y| {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = platform::PointerEventButton::Left;
+            ui.window()
+                .dispatch_event(platform::WindowEvent::PointerPressed { position, button });
+            ui.window()
+                .dispatch_event(platform::WindowEvent::PointerReleased { position, button });
+        };
+        let last = Rc::new(RefCell::new(String::new()));
+        ui.on_course_action({
+            let last = last.clone();
+            move |cmd, _, v| {
+                if cmd == "date" {
+                    *last.borrow_mut() = v.to_string();
+                }
+            }
+        });
+        click(310., 187.);
         capture("picker");
+        click(575., 555.);
+        assert_eq!(last.borrow().as_str(), "2026-12-05");
+        assert_eq!(ui.get_course_rule(), 2);
+        let mut rows = Vec::new();
+        for (key, title, raw) in [
+            ("targetDate", "目标日期", "2028-02-29"),
+            ("startDate", "圆环起始日期（可选）", ""),
+        ] {
+            let mut row = SettingRow {
+                key: s(key),
+                label: s(title),
+                kind: 2,
+                text_value: s(raw),
+                enabled: true,
+                ..Default::default()
+            };
+            date_setting(&mut row, "dev.classwidget.countdown");
+            rows.push(row);
+        }
+        ui.set_settings_title(s("倒计时"));
+        ui.set_settings(ModelRc::new(VecModel::from(rows)));
+        ui.set_page(4);
+        capture("native-dates");
+        click(791., 361.);
+        capture("leap-picker");
+        let picked = Rc::new(RefCell::new(String::new()));
+        ui.on_set_text({
+            let picked = picked.clone();
+            move |key, v| *picked.borrow_mut() = format!("{key}={v}")
+        });
+        click(942., 650.);
+        assert_eq!(picked.borrow().as_str(), "targetDate=2028-02-29");
+        platform::update_timers_and_animations();
+        let _ = ui.window().take_snapshot().unwrap();
+        click(904., 361.);
+        assert_eq!(picked.borrow().as_str(), "targetDate=");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        platform::update_timers_and_animations();
+        click(791., 361.);
+        capture("reopen");
+        click(930., 363.);
+        capture("march");
+        click(746., 429.);
+        click(942., 650.);
+        assert_eq!(picked.borrow().as_str(), "targetDate=2028-03-01");
         ui.hide().unwrap();
     }
 }

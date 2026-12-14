@@ -18,6 +18,7 @@ export global ManagementTokens {
 export struct CourseCell { odd: string, even: string, split: bool }
 export struct CourseRow { number: string, start: string, end: string, cells: [CourseCell] }
 
+export struct CopyRow { name: string, created: string }
 export struct MakeUpRow { key: int, date: string, number: int, weekday: int, parity: int, legacy: string }
 
 component CourseDate inherits Rectangle {
@@ -52,6 +53,7 @@ component CourseDate inherits Rectangle {
     }
     Button { width: 100%; text: root.text; enabled: root.available; clicked => { root.jump(root.initial); picker.show(); } }
     picker := PopupWindow {
+        close-policy: PopupClosePolicy.close-on-click-outside;
         width: 368px; height: 378px; y: root.height;
         Rectangle {
             background: Palette.alternate-background;
@@ -94,7 +96,7 @@ component CourseDate inherits Rectangle {
                     Button { text: root.monday-only ? "本周" : "今天"; clicked => { root.jump(root.today); if (root.monday-only) { root.selected = mod(root.today,100) - mod(mod(root.today,100) + root.offset - 1,7); if (root.selected < 1) { root.move-month(-1); root.selected = root.count - mod(root.count + root.offset - 1,7); } } } }
                     Rectangle {}
                     Button { text: "取消"; clicked => { picker.close(); } }
-                    Button { text: "确定"; primary: true; enabled: root.selected >= 1 && root.selected <= root.count;
+                    Button { text: "确定"; primary: true; enabled: root.selected >= 1 && root.selected <= root.count && (!root.monday-only || mod(root.selected + root.offset - 1,7) == 0);
                         clicked => { picker.close(); root.picked(root.year + "-" + root.pad(root.month) + "-" + root.pad(root.selected)); } }
                 }
             }
@@ -1166,6 +1168,9 @@ export component PanelWindow inherits Window {
     callback edit-layout();
     callback course-action(string,int,string);
     in property <[string]> course-instances;
+    in-out property <string> book-title;
+    in-out property <string> book-new;
+    in property <[CopyRow]> book-copies;
     in property <int> course-instance;
     in property <bool> course-ready;
     in property <bool> course-invalid;
@@ -1420,13 +1425,13 @@ export component PanelWindow inherits Window {
                         spacing: 12px;
                         HorizontalLayout {
                             spacing: 6px;
-                            for tab[i] in ["每周课程","教学周","调休","导入导出"]: Button {
+                            for tab[i] in ["每周课程","教学周","调休","导入导出","版本管理"]: Button {
                                 text: tab; primary: root.course-tab == i;
-                                enabled: !root.course-invalid || i == 3;
+                                enabled: !root.course-invalid || i == 3 || i == 4;
                                 clicked => { root.course-action("tab",i,""); }
                             }
                         }
-                        if root.course-sample && !root.course-invalid: Caption { text: "当前以演示课表为基础。编辑后确认保存，才会写入所选实例。"; }
+                        if root.course-sample && !root.course-invalid && root.course-tab != 4: Caption { text: "当前以演示课表为基础。编辑后确认保存，才会写入所选实例。"; }
                         if root.course-tab == 0: VerticalLayout {
                             spacing: 5px;
                             HorizontalLayout { height: 32px;
@@ -1538,6 +1543,38 @@ export component PanelWindow inherits Window {
                             Caption { text: "Ctrl+A、Ctrl+C 复制当前课表。粘贴 JSON 后点击预览替换草稿，切换页面前请先预览。教学周单独设置。"; }
                             TextEdit { text <=> root.course-json; wrap: word-wrap; }
                             Button { text: "预览导入"; clicked => { root.course-action("import",0,root.course-json); } }
+                        }
+                        if root.course-tab == 4: VerticalLayout {
+                            spacing: 12px; vertical-stretch: 1;
+                            HorizontalLayout { spacing: 10px; height: 32px;
+                                Text { text: "桌面课表"; vertical-alignment: center; }
+                                LineEdit { text <=> root.book-title; enabled: !root.course-dirty; }
+                                Button { text: "重命名"; enabled: !root.course-dirty; clicked => { root.course-action("book-title",0,root.book-title); } }
+                            }
+                            HorizontalLayout { spacing: 10px; height: 32px;
+                                Text { text: "另存版本"; vertical-alignment: center; }
+                                LineEdit { text <=> root.book-new; placeholder-text: "例如：冬季作息"; enabled: !root.course-dirty && !root.course-invalid; }
+                                Button { text: "保存版本"; enabled: !root.course-dirty && !root.course-invalid && root.book-new != "";
+                                    clicked => { root.course-action("book-copy",0,root.book-new); } }
+                            }
+                            Caption { text: root.course-dirty ? "请先保存或放弃当前草稿，再管理版本。" : "版本包含课程、教学周和调休。载入后先核对草稿，确认保存才会应用到桌面。"; }
+                            SectionTitle { text: "已保存的版本 · " + root.book-copies.length; }
+                            if root.book-copies.length == 0: Caption { text: "还没有保存的版本。可先为当前课表保留一份副本。"; }
+                            ScrollView {
+                                VerticalLayout { alignment: start; spacing: 6px; padding-right: 12px;
+                                    for copy[i] in root.book-copies: Card {
+                                        height: 58px;
+                                        HorizontalLayout { padding: 12px; spacing: 8px;
+                                            version-name := LineEdit { text: copy.name; min-width: 80px; enabled: !root.course-dirty; }
+                                            Caption { text: copy.created; vertical-alignment: center; }
+                                            Button { text: "重命名"; enabled: !root.course-dirty; clicked => { root.course-action("book-rename",i,version-name.text); } }
+                                            Button { text: "载入"; enabled: !root.course-dirty; clicked => { root.course-action("book-load",i,""); } }
+                                            Button { text: root.course-pending == "delete-" + i ? "确认删除" : "删除"; enabled: !root.course-dirty;
+                                                clicked => { root.course-action("book-delete",i,""); } }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if root.course-message != "": Text { text: root.course-message; wrap: word-wrap; color: ManagementTokens.blue; }
                         HorizontalLayout {
@@ -2023,12 +2060,14 @@ export component PanelWindow inherits Window {
                                         edited(v) => { root.set-int(row.key, v); }
                                     }
                                 }
-                                if row.kind == 5: HorizontalLayout {
-                                    spacing: 6px; alignment: center;
+                                if row.kind == 5: VerticalLayout {
+                                    alignment: center;
+                                    HorizontalLayout { height: 34px; spacing: 6px;
                                     CourseDate { width: 148px; text: row.text-value == "" ? "选择日期" : row.text-value;
                                         initial: row.date-number; today: row.today-number; monday-only: row.key == "firstWeekStart"; available: row.enabled;
                                         picked(t) => { root.set-text(row.key,t); } }
                                     Button { width: 66px; text: "清空"; enabled: row.enabled && row.text-value != ""; clicked => { root.set-text(row.key,""); } }
+                                    }
                                 }
                                 if row.kind == 2 || row.kind == 4: VerticalLayout {
                                     alignment: center;

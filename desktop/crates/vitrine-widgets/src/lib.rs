@@ -3,6 +3,7 @@
 pub mod config;
 pub mod error;
 mod fsutil;
+pub use fsutil::atomic_write;
 pub mod gallery;
 pub mod layout;
 pub mod locale;
