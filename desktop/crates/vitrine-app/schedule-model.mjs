@@ -6,14 +6,15 @@ await build({
     import {weekState,newAnchor} from "../../../schedule/src/weeks.ts";
     import {resolveDay} from "../../../schedule/src/rules.ts";
     globalThis.validateSchedule = input => {
-      const {settings,anchor,parseOnly} = JSON.parse(input);
+      const {settings,anchor,parseOnly,termOnly,today} = JSON.parse(input);
       const parsed = parseData(settings.dataJson);
       if (parsed.error || parseOnly) return parsed.error;
-      const now = new Date();
+      const now = today ? new Date(today+"T12:00:00") : new Date();
       const base = anchor?.currentWeek === settings.currentWeek && Number.isInteger(anchor.monday)
         ? anchor : newAnchor(now,settings.currentWeek);
       const semester = weekState(now,settings,base);
       if (semester.kind === "invalid") return semester.message;
+      if (termOnly) return JSON.stringify(semester);
       for(const rule of parsed.data.exceptions){
         const date = new Date(rule.date+"T12:00:00");
         const day = resolveDay(parsed.data,date,weekState(date,settings,base).parity);

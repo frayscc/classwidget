@@ -248,6 +248,7 @@ pub struct Runtime {
     /// Removed widgets fading out.
     dying: Vec<(Live, Instant)>,
     quit: bool,
+    calendar_day: String,
     dev_stamp: Option<std::time::SystemTime>,
     /// Blurred wallpapers for `backdropFilter`, shared by all widgets.
     backdrops: BackdropCache,
@@ -326,6 +327,7 @@ impl Runtime {
             peek: None,
             dying: Vec::new(),
             quit: false,
+            calendar_day: String::new(),
             dev_stamp: DEV_DIR.get().and_then(|d| tree_stamp(d)),
             backdrops: BackdropCache::new(),
             wallpaper_timer: false,
@@ -573,8 +575,39 @@ impl Runtime {
                 self.spawn(entry);
             }
         }
+        self.sync_calendar();
         self.relayout();
         self.update_plan();
+    }
+
+    fn sync_calendar(&mut self) {
+        self.calendar_day = crate::schedule_manager::today();
+        let week = crate::schedule_manager::calendar_week(
+            &paths::data_dir(),
+            &self.layout,
+            &self.calendar_day,
+        );
+        for live in &mut self.widgets {
+            if live.entry.package != "dev.classwidget.school-calendar"
+                || live.entry.widget != "school-calendar"
+            {
+                continue;
+            }
+            let mut effective = live.entry.clone();
+            if let Some((current, total)) = week {
+                effective
+                    .settings
+                    .insert("currentWeek".into(), Value::from(current));
+                effective
+                    .settings
+                    .insert("totalWeeks".into(), Value::from(total));
+            }
+            let pkg = self
+                .packages
+                .iter()
+                .find(|p| p.manifest.id == effective.package);
+            live.inst.set_settings(&Self::settings_for(pkg, &effective));
+        }
     }
 
     /// Dev mode: every widget of the dev package gets an instance if it has none.
@@ -1218,7 +1251,12 @@ impl Runtime {
                     self.refresh_wallpapers(false);
                 }
             }
-            HostMsg::Timer(TIMER_POWER) => self.check_power(),
+            HostMsg::Timer(TIMER_POWER) => {
+                self.check_power();
+                if self.calendar_day != crate::schedule_manager::today() {
+                    self.sync_calendar();
+                }
+            }
             HostMsg::Timer(TIMER_DEV) => {
                 if !crate::security::is_unlocked() {
                     return;
@@ -1554,7 +1592,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.4.0\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.4.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,
@@ -1661,6 +1699,7 @@ impl Runtime {
         self.layout.instances.push(entry.clone());
         self.save_layout();
         self.spawn(entry);
+        self.sync_calendar();
         self.relayout();
         self.update_plan();
     }
@@ -1671,6 +1710,7 @@ impl Runtime {
             return;
         }
         self.layout.instances.retain(|i| i.id != id);
+        self.sync_calendar();
         self.save_layout();
         if let Some(pos) = self.widgets.iter().position(|l| l.entry.id == id) {
             let mut live = self.widgets.remove(pos);

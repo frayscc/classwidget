@@ -2135,6 +2135,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         with!(@poll |poll_ui, st| {
+            course::check_day(&poll_ui,&mut st.course);
             if layout_stamp() != st.layout_stamp {
                 st.reload_layout();
                 st.rescan();

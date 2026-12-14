@@ -1,7 +1,7 @@
 // Vitrine control panel — Windows 11 Fluent layout: navigation pane on the
 // left, pages on the right that cross-fade and slide when you navigate.
 
-import { Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch, TextEdit } from "std-widgets.slint";
+import { DatePickerPopup, Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch, TextEdit } from "std-widgets.slint";
 
 // Desktop tokens intentionally use a near-use scale; see desktop/DESIGN.md.
 export global ManagementTokens {
@@ -14,7 +14,23 @@ export global ManagementTokens {
     out property <length> radius: 8px;
 }
 
-export struct CourseRow { number: string, subject: string, start: string, end: string, note: string, remove: bool }
+
+export struct CourseCell { odd: string, even: string, split: bool }
+export struct CourseRow { number: string, start: string, end: string, cells: [CourseCell] }
+
+component CourseDate inherits Rectangle {
+    in property <string> text;
+    preferred-width: 140px; height: 34px;
+    in property <int> initial;
+    callback picked(string);
+    Button { width: 100%; text: root.text; clicked => { picker.show(); } }
+    picker := DatePickerPopup {
+        title: "选择日期";
+        date: {year:floor(root.initial/10000),month:mod(floor(root.initial/100),100),day:mod(root.initial,100)};
+        accepted(date) => { root.picked(date.year + "-" + date.month + "-" + date.day); }
+    }
+}
+
 
 export struct InstanceRow {
     id: string,
@@ -1087,19 +1103,24 @@ export component PanelWindow inherits Window {
     in property <string> course-message;
     in property <string> course-pending;
     in property <[CourseRow]> course-rows;
+    in property <int> course-detail: -1;
+    in property <string> course-detail-label;
+    in property <string> course-odd;
+    in property <string> course-other;
     in property <[string]> course-dates;
     in-out property <int> course-rule;
-    in-out property <int> course-day;
+    in property <int> course-first-number;
+    in property <int> course-date-number;
+    in property <int> course-today;
     in-out property <bool> course-even;
     in property <int> course-tab;
-    in property <int> course-week;
+    in property <string> course-week-label;
     in property <int> course-last;
     in property <string> course-first;
-    in property <string> course-end;
     in property <string> course-date;
     in property <int> course-source;
     in property <int> course-parity;
-    in property <bool> course-holiday;
+    in property <bool> course-legacy;
     in-out property <string> course-json;
     callback navigated();
     callback set-theme(int);
@@ -1332,92 +1353,116 @@ export component PanelWindow inherits Window {
                         spacing: 12px;
                         HorizontalLayout {
                             spacing: 6px;
-                            for tab[i] in ["每周课程","教学周","调休与调课","导入导出"]: Button {
+                            for tab[i] in ["每周课程","教学周","调休","导入导出"]: Button {
                                 text: tab; primary: root.course-tab == i;
                                 enabled: !root.course-invalid || i == 3;
                                 clicked => { root.course-action("tab",i,""); }
                             }
                         }
                         if root.course-sample && !root.course-invalid: Caption { text: "当前以演示课表为基础。编辑后确认保存，才会写入所选实例。"; }
-                        if root.course-tab == 0: HorizontalLayout {
-                            spacing: 8px;
-                            ComboBox { width: 92px; model: ["单周","双周"]; current-index: root.course-even ? 1 : 0;
-                                selected => { root.course-even = self.current-index == 1; root.course-action("view",0,""); } }
-                            for name[i] in ["周一","周二","周三","周四","周五"]: Button {
-                                text: name; primary: root.course-day == i;
-                                clicked => { root.course-day = i; root.course-action("view",0,""); }
+                        if root.course-tab == 0: VerticalLayout {
+                            spacing: 5px;
+                            HorizontalLayout { height: 32px;
+                                spacing: 8px;
+                                Text { text: root.course-week-label; color: ManagementTokens.blue; font-weight: 600; vertical-alignment: center; }
+                                Rectangle {}
+                                Caption { text: "普通格每周相同，点「分」或「单 / 双」分别设置。"; vertical-alignment: center; }
+                                Button { text: "添加节次"; enabled: root.course-detail < 0; clicked => { root.course-action("add",0,""); } }
                             }
-                        }
-                        if root.course-tab == 1: VerticalLayout {
-                            spacing: 16px; alignment: start;
-                            SectionTitle { text: "学期与周次"; }
-                            Caption { text: "首周日期优先。留空时沿用组件保存的教学周锚点，修改校准值会从本周重新计算。"; }
                             HorizontalLayout {
-                                spacing: 12px;
-                                Text { text: "本周校准"; vertical-alignment: center; }
-                                SpinBox { minimum: 1; maximum: 99; value: root.course-week; edited(v) => { root.course-action("currentWeek",v,""); } }
-                                Text { text: "最后一周"; vertical-alignment: center; }
-                                SpinBox { minimum: 1; maximum: 99; value: root.course-last; edited(v) => { root.course-action("lastWeek",v,""); } }
-                            }
-                            HorizontalLayout { spacing: 16px;
-                                Text { text: "首周周一"; width: 98px; vertical-alignment: center; }
-                                LineEdit { text: root.course-first; placeholder-text: "YYYY-MM-DD，可留空"; edited(t) => { root.course-action("firstWeekStart",0,t); } }
-                            }
-                            HorizontalLayout { spacing: 16px;
-                                Text { text: "学期结束日期"; width: 98px; vertical-alignment: center; }
-                                LineEdit { text: root.course-end; placeholder-text: "可留空，默认最后一周周日"; edited(t) => { root.course-action("lastWeekEnd",0,t); } }
-                            }
-                        }
-                        if root.course-tab == 2: VerticalLayout {
-                            spacing: 8px; vertical-stretch: 0;
-                            HorizontalLayout { spacing: 8px;
-                                if root.course-dates.length > 0: ComboBox { model: root.course-dates; current-index: root.course-rule;
-                                    selected => { root.course-rule = self.current-index; root.course-action("view",0,""); } }
-                                Button { text: "添加日期"; clicked => { root.course-action("new-rule",0,""); } }
-                                if root.course-dates.length > 0: Button { text: "移除该日例外"; clicked => { root.course-action("del-rule",0,""); } }
-                            }
-                            if root.course-dates.length > 0: HorizontalLayout { spacing: 8px;
-                                LineEdit { text: root.course-date; placeholder-text: "YYYY-MM-DD"; width: 125px; edited(t) => { root.course-action("date",0,t); } }
-                                Switch { text: "停课"; checked: root.course-holiday; toggled => { root.course-action("holiday",self.checked ? 1 : 0,""); } }
-                                ComboBox { model: ["当天课表","套用周一","套用周二","套用周三","套用周四","套用周五"]; current-index: root.course-source;
-                                    selected => { root.course-action("weekday",self.current-index,""); } }
-                                ComboBox { model: ["自动","单周","双周"]; current-index: root.course-parity; enabled: root.course-source > 0;
-                                    selected => { root.course-action("parity",self.current-index,""); } }
-                            }
-                            Caption { text: "按节次关联原课，科目和时间留空为继承。新节次需填完整，停课日仅保留明确添加的课。"; }
-                        }
-                        if root.course-tab == 0 || (root.course-tab == 2 && root.course-dates.length > 0): VerticalLayout {
-                            spacing: 6px;
-                            HorizontalLayout { spacing: 8px;
-                                Text { text: "节次"; width: 54px; }
-                                Text { text: "课程名称"; }
-                                Text { text: "开始"; width: 75px; }
-                                Text { text: "结束"; width: 75px; }
-                                Rectangle { width: 84px; }
+                                padding-left: 3px; padding-right: 15px; spacing: 4px;
+                                Text { text: "节次"; width: 42px; horizontal-alignment: center; }
+                                Text { text: "上课"; width: 64px; horizontal-alignment: center; }
+                                Text { text: "下课"; width: 64px; horizontal-alignment: center; }
+                                for label in ["周一","周二","周三","周四","周五"]: Text {
+                                    text: label; font-weight: 600; horizontal-alignment: center; horizontal-stretch: 1;
+                                }
+                                Rectangle { width: 24px; }
                             }
                             ScrollView {
-                                VerticalLayout { spacing: 8px; alignment: start; padding-right: 12px;
-                                    for row[i] in root.course-rows: Card {
-                                        height: 88px;
-                                        VerticalLayout { padding: 6px; spacing: 4px;
-                                            HorizontalLayout { spacing: 8px;
-                                                LineEdit { width: 54px; text: row.number; edited(t) => { root.course-action("id",i,t); } }
-                                                LineEdit { text: row.subject; enabled: !row.remove; placeholder-text: "科目"; edited(t) => { root.course-action("subject",i,t); } }
-                                                LineEdit { width: 75px; text: row.start; enabled: !row.remove; placeholder-text: "08:00"; edited(t) => { root.course-action("start",i,t); } }
-                                                LineEdit { width: 75px; text: row.end; enabled: !row.remove; placeholder-text: "08:45"; edited(t) => { root.course-action("end",i,t); } }
-                                                Button { text: "移除"; width: 62px; clicked => { root.course-action("delete",i,""); } }
+                                vertical-stretch: 1;
+                                VerticalLayout { spacing: 2px; padding-right: 12px; alignment: start;
+                                    for row[i] in root.course-rows: Rectangle {
+                                        height: 38px;
+                                        border-radius: 5px;
+                                        background: mod(i,2) == 0 ? Palette.foreground.with-alpha(0.035) : transparent;
+                                        HorizontalLayout { padding: 3px; spacing: 4px;
+                                            LineEdit { width: 42px; enabled: root.course-detail < 0; text: row.number; edited(t) => { root.course-action("id",i,t); } }
+                                            LineEdit { width: 64px; enabled: root.course-detail < 0; text: row.start; placeholder-text: "08:00"; edited(t) => { root.course-action("start",i,t); } }
+                                            LineEdit { width: 64px; enabled: root.course-detail < 0; text: row.end; placeholder-text: "08:45"; edited(t) => { root.course-action("end",i,t); } }
+                                            for cell[j] in row.cells: HorizontalLayout {
+                                                spacing: 0px; horizontal-stretch: 1;
+                                                LineEdit { text: root.course-even ? cell.even : cell.odd; min-width: 36px; preferred-width: 54px;
+                                                    enabled: root.course-detail < 0;
+                                                    edited(t) => { root.course-action(root.course-even ? "even" : "odd",i*5+j,t); } }
+                                                Rectangle {
+                                                    width: 19px; border-radius: 4px;
+                                                    background: toggle.has-hover || root.course-detail == i*5+j ? ManagementTokens.blue.with-alpha(0.12) : transparent;
+                                                    Text { text: cell.split ? (root.course-even ? "双" : "单") : "分"; font-size: 12px;
+                                                        horizontal-alignment: center; vertical-alignment: center;
+                                                        color: cell.split ? ManagementTokens.blue : Palette.foreground.with-alpha(0.6); }
+                                                    toggle := TouchArea { clicked => { root.course-action("detail",i*5+j,""); } }
+                                                }
                                             }
-                                            HorizontalLayout { spacing: 8px;
-                                                LineEdit { text: row.note; enabled: !row.remove; placeholder-text: "备注（可选）"; edited(t) => { root.course-action("note",i,t); } }
-                                                if root.course-tab == 2: Switch { text: "取消该节"; checked: row.remove; toggled => { root.course-action("remove",i,self.checked ? "1" : "0"); } }
-                                            }
+                                            IconButton { width: 24px; height: 32px; glyph: "\u{E74D}"; clicked => { root.course-action("delete",i,""); } }
                                         }
                                     }
                                 }
                             }
-                            Button { text: root.course-tab == 0 ? "添加课程" : "添加临时调课"; clicked => { root.course-action("add",0,""); } }
+                            if root.course-detail >= 0: Card {
+                                height: 54px;
+                                HorizontalLayout { padding: 10px; spacing: 8px;
+                                    Text { text: root.course-detail-label; font-weight: 600; vertical-alignment: center; }
+                                    Text { text: "单周"; vertical-alignment: center; }
+                                    LineEdit { text: root.course-odd; placeholder-text: "无课"; min-width: 56px; edited(t) => { root.course-action("odd",root.course-detail,t); } }
+                                    Text { text: "双周"; vertical-alignment: center; }
+                                    LineEdit { text: root.course-other; placeholder-text: "无课"; min-width: 56px; edited(t) => { root.course-action("even",root.course-detail,t); } }
+                                    Button { text: "完成"; clicked => { root.course-action("view",0,""); } }
+                                }
+                            }
                         }
-                        if root.course-tab == 2 && root.course-dates.length == 0: Rectangle {}
+                        if root.course-tab == 1: VerticalLayout {
+                            spacing: 16px; alignment: start; vertical-stretch: 1;
+                            SectionTitle { text: root.course-week-label; }
+                            Caption { text: "按首周周一自动计算周次和单双周。桌面校历跟随课程表，末周在周日结束。"; }
+                            HorizontalLayout { spacing: 16px; alignment: start;
+                                Text { text: "首周周一"; width: 90px; vertical-alignment: center; }
+                                CourseDate { width: 165px; text: root.course-first; initial: root.course-first-number;
+                                    picked(t) => { root.course-action("firstWeekStart",0,t); } }
+                            }
+                            HorizontalLayout { spacing: 16px; alignment: start;
+                                Text { text: "最后一周"; width: 90px; vertical-alignment: center; }
+                                SpinBox { width: 165px; minimum: 1; maximum: 99; value: root.course-last; edited(v) => { root.course-action("lastWeek",v,""); } }
+                            }
+                        }
+                        if root.course-tab == 2: VerticalLayout {
+                            spacing: 16px; alignment: start; vertical-stretch: 1;
+                            HorizontalLayout { spacing: 10px;
+                                SectionTitle { text: "按日期调休"; }
+                                Rectangle {}
+                                CourseDate { text: "添加调休日期"; initial: root.course-today;
+                                    picked(t) => { root.course-action("new-rule",0,t); } }
+                            }
+                            if root.course-dates.length == 0: Caption { text: "还没有调休。选一个日期，再指定当天使用哪一周、星期几的课表。"; }
+                            if root.course-dates.length > 0: VerticalLayout { spacing: 16px;
+                                HorizontalLayout { spacing: 10px;
+                                    ComboBox { model: root.course-dates; current-index: root.course-rule;
+                                        selected => { root.course-rule = self.current-index; root.course-action("view",0,""); } }
+                                    Button { text: "移除该日记录"; clicked => { root.course-action("del-rule",0,""); } }
+                                }
+                                if !root.course-legacy: HorizontalLayout { spacing: 8px;
+                                    CourseDate { text: root.course-date; initial: root.course-date-number; width: 132px;
+                                        picked(t) => { root.course-action("date",0,t); } }
+                                    Text { text: "使用"; vertical-alignment: center; }
+                                    ComboBox { model: ["单周","双周"]; current-index: root.course-parity - 1;
+                                        selected => { root.course-action("parity",self.current-index,""); } }
+                                    ComboBox { model: ["周一","周二","周三","周四","周五"]; current-index: root.course-source - 1;
+                                        selected => { root.course-action("weekday",self.current-index,""); } }
+                                    Text { text: "的课表"; vertical-alignment: center; }
+                                }
+                                if root.course-legacy: Caption { text: "此日已有停课或临时调课，原记录已保留。若要改为整日调休，先导出备份，再移除并重新添加。"; }
+                            }
+                        }
                         if root.course-tab == 3: VerticalLayout {
                             spacing: 8px;
                             Caption { text: "Ctrl+A、Ctrl+C 复制当前课表。粘贴 JSON 后点击预览替换草稿，切换页面前请先预览。教学周单独设置。"; }

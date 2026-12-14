@@ -4,6 +4,8 @@ use serde_json::json;
 
 #[derive(Default)]
 pub(super) struct Draft {
+    grid: Vec<Slot>,
+    today: String,
     id: String,
     original: Value,
     data: Value,
@@ -65,6 +67,8 @@ pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
     st.course = Draft {
         id: i.id.clone(),
         original,
+        today: model::today(),
+        grid: if invalid { vec![] } else { grid(&data) },
         initial: data.clone(),
         data,
         settings,
@@ -84,50 +88,216 @@ fn valid_shape(raw: &str) -> bool {
 fn field(v: &Value, k: &str) -> SharedString {
     s(v[k].as_str().unwrap_or(""))
 }
-fn day(ui: &PanelWindow) -> String {
-    format!(
-        "/{}/{}",
-        if ui.get_course_even() { "even" } else { "odd" },
-        ui.get_course_day() + 1
-    )
+
+// Group by lesson ID *and* time. Different times in an imported timetable
+// remain separate rows until the teacher changes them explicitly.
+#[derive(Default)]
+struct Slot {
+    id: String,
+    start: String,
+    end: String,
+    cells: [[Value; 2]; 5],
+    split: [bool; 5],
 }
-fn rows_path(ui: &PanelWindow) -> String {
-    if ui.get_course_tab() == 2 {
-        format!("/exceptions/{}/patches", ui.get_course_rule())
-    } else {
-        day(ui)
+
+const WEEKS: [&str; 2] = ["odd", "even"];
+fn grid(data: &Value) -> Vec<Slot> {
+    let mut rows: Vec<Slot> = vec![];
+    for (p, week) in WEEKS.iter().enumerate() {
+        for day in 0..5 {
+            for lesson in data[*week][(day + 1).to_string()]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                let id = lesson["id"].as_str().unwrap_or_default();
+                let start = lesson["start"].as_str().unwrap_or_default();
+                let end = lesson["end"].as_str().unwrap_or_default();
+                let index = rows
+                    .iter()
+                    .position(|r| r.id == id && r.start == start && r.end == end)
+                    .unwrap_or_else(|| {
+                        rows.push(Slot {
+                            id: id.into(),
+                            start: start.into(),
+                            end: end.into(),
+                            ..Default::default()
+                        });
+                        rows.len() - 1
+                    });
+                rows[index].cells[day][p] = lesson.clone();
+            }
+        }
+    }
+    rows.sort_by(|a, b| a.start.cmp(&b.start));
+    for r in &mut rows {
+        for (day, pair) in r.cells.iter().enumerate() {
+            r.split[day] = pair[0]["subject"] != pair[1]["subject"];
+        }
+    }
+    rows
+}
+fn apply_grid(data: &mut Value, rows: &[Slot]) {
+    for (p, week) in WEEKS.iter().enumerate() {
+        for day in 0..5 {
+            let mut lessons = vec![];
+            for row in rows {
+                let mut v = row.cells[day][p].clone();
+                if v["subject"].as_str().unwrap_or("").is_empty() {
+                    continue;
+                }
+                v["id"] = json!(row.id);
+                v["start"] = json!(row.start);
+                v["end"] = json!(row.end);
+                lessons.push(v);
+            }
+            data[*week][(day + 1).to_string()] = Value::Array(lessons);
+        }
     }
 }
+fn edit_grid(rows: &mut Vec<Slot>, cmd: &str, idx: usize, text: &str) -> Result<(), String> {
+    match cmd {
+        "add" => {
+            let id = (1..=401)
+                .map(|x| x.to_string())
+                .find(|x| rows.iter().all(|r| r.id != *x))
+                .ok_or("节次已满")?;
+            rows.push(Slot {
+                id,
+                ..Default::default()
+            });
+        }
+        "delete" if idx < rows.len() => {
+            rows.remove(idx);
+        }
+        "start" | "end" | "id" => {
+            let row = rows.get_mut(idx).ok_or("节次已变化")?;
+            match cmd {
+                "start" => row.start = text.into(),
+                "end" => row.end = text.into(),
+                _ => row.id = text.into(),
+            }
+        }
+        "odd" | "even" => {
+            let row = rows.get_mut(idx / 5).ok_or("节次已变化")?;
+            let day = idx % 5;
+            let pair = &mut row.cells[day];
+            for (p, v) in pair.iter_mut().enumerate() {
+                if !row.split[day] || cmd == WEEKS[p] {
+                    v["subject"] = json!(text);
+                }
+            }
+        }
+        _ => return Err("无效的课表操作".into()),
+    }
+    Ok(())
+}
+pub(super) fn check_day(ui: &PanelWindow, d: &mut Draft) {
+    if ui.get_page() != 9 || d.id.is_empty() {
+        return;
+    }
+    let now = model::today();
+    if now != d.today {
+        d.today = now;
+        if ui.get_course_detail() < 0 {
+            show(ui, d);
+        } else {
+            show_term(ui, d);
+        }
+    }
+}
+fn show_term(ui: &PanelWindow, d: &Draft) {
+    ui.set_course_today(date_number(&d.today));
+    let term = model::term(&paths::data_dir(), &d.id, &d.settings, &d.today);
+    let (start, label, even) = match term {
+        Ok(t) => (
+            t.start,
+            if t.message.is_empty() {
+                format!(
+                    "第 {} 周 · {}",
+                    t.week,
+                    if t.week % 2 == 0 { "双周" } else { "单周" }
+                )
+            } else {
+                t.message
+            },
+            t.week % 2 == 0,
+        ),
+        Err(e) => (
+            d.settings["firstWeekStart"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned(),
+            e,
+            false,
+        ),
+    };
+    ui.set_course_even(even);
+    ui.set_course_week_label(s(label));
+    ui.set_course_first_number(date_number(&start));
+    ui.set_course_first(s(start));
+}
+fn date_number(text: &str) -> i32 {
+    text.replace('-', "")
+        .parse()
+        .unwrap_or_else(|_| model::today().replace('-', "").parse().unwrap_or(20260101))
+}
+fn iso(text: &str) -> Result<String, String> {
+    let v = text
+        .split('-')
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "日期无效")?;
+    let [y, m, d] = v[..] else {
+        return Err("日期无效".into());
+    };
+    Ok(format!("{y:04}-{m:02}-{d:02}"))
+}
 fn show(ui: &PanelWindow, d: &Draft) {
+    ui.set_course_detail(-1);
     ui.set_course_dirty(d.dirty);
     ui.set_course_invalid(d.invalid);
     ui.set_course_pending(s(d.pending.as_str()));
     ui.set_course_undo(d.undo.is_some());
     ui.set_course_sample(d.settings["dataJson"] == "");
-    ui.set_course_week(d.settings["currentWeek"].as_i64().unwrap_or(15) as i32);
+    show_term(ui, d);
     ui.set_course_last(d.settings["lastWeek"].as_i64().unwrap_or(21) as i32);
-    ui.set_course_first(field(&d.settings, "firstWeekStart"));
-    ui.set_course_end(field(&d.settings, "lastWeekEnd"));
     let rules = d.data["exceptions"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
     let n = (ui.get_course_rule() as usize).min(rules.len().saturating_sub(1));
     ui.set_course_rule(n as i32);
-    ui.set_course_dates(ModelRc::new(VecModel::from(
-        rules
-            .iter()
-            .map(|r| {
-                s(r["date"]
-                    .as_str()
-                    .filter(|v| !v.is_empty())
-                    .unwrap_or("新日期"))
-            })
-            .collect::<Vec<_>>(),
-    )));
+    let dates = rules
+        .iter()
+        .map(|r| {
+            let source = match r["weekday"].as_u64() {
+                _ if r["holiday"] == true => "停课".into(),
+                Some(day) => format!(
+                    "{} · 周{}",
+                    match r["parity"].as_str() {
+                        Some("odd") => "单周",
+                        Some("even") => "双周",
+                        _ => "按日期",
+                    },
+                    ["一", "二", "三", "四", "五"][(day - 1) as usize]
+                ),
+                None => "原课表".into(),
+            };
+            s(format!(
+                "{}    {}",
+                r["date"].as_str().unwrap_or(""),
+                source
+            ))
+        })
+        .collect::<Vec<_>>();
+    ui.set_course_dates(ModelRc::new(VecModel::from(dates)));
     if let Some(r) = rules.get(n) {
+        ui.set_course_date_number(date_number(r["date"].as_str().unwrap_or("")));
         ui.set_course_date(field(r, "date"));
-        ui.set_course_holiday(r["holiday"] == true);
+        ui.set_course_legacy(
+            r["holiday"] == true || r["patches"].as_array().is_some_and(|p| !p.is_empty()),
+        );
         ui.set_course_source(r["weekday"].as_i64().unwrap_or(0) as i32);
         ui.set_course_parity(match r["parity"].as_str() {
             Some("odd") => 1,
@@ -136,18 +306,25 @@ fn show(ui: &PanelWindow, d: &Draft) {
         });
     }
     let rows = d
-        .data
-        .pointer(&rows_path(ui))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|r| CourseRow {
-            number: field(r, "id"),
-            subject: field(r, "subject"),
-            start: field(r, "start"),
-            end: field(r, "end"),
-            note: field(r, "note"),
-            remove: r["remove"] == true,
+        .grid
+        .iter()
+        .map(|row| {
+            let cells = row
+                .cells
+                .iter()
+                .enumerate()
+                .map(|(day, pair)| CourseCell {
+                    odd: field(&pair[0], "subject"),
+                    even: field(&pair[1], "subject"),
+                    split: row.split[day],
+                })
+                .collect::<Vec<_>>();
+            CourseRow {
+                number: s(row.id.as_str()),
+                start: s(row.start.as_str()),
+                end: s(row.end.as_str()),
+                cells: ModelRc::new(VecModel::from(cells)),
+            }
         })
         .collect::<Vec<_>>();
     ui.set_course_rows(ModelRc::new(VecModel::from(rows)));
@@ -207,6 +384,18 @@ pub(super) fn action(
     ui.set_course_message(s(""));
     let d = &mut st.course;
     let idx = index.max(0) as usize;
+    // Finish per-cell editing before updating the projected week.
+    let selected = ui.get_course_detail();
+    if selected >= 0 && !matches!(cmd, "odd" | "even") {
+        let k = selected as usize;
+        if let Some(r) = d.grid.get_mut(k / 5) {
+            let pair = &r.cells[k % 5];
+            r.split[k % 5] = pair[0]["subject"].as_str().unwrap_or("")
+                != pair[1]["subject"].as_str().unwrap_or("");
+        }
+        ui.set_course_detail(-1);
+        show(ui, d);
+    }
     if cmd == "open" {
         if d.dirty {
             ui.set_page(9);
@@ -245,12 +434,29 @@ pub(super) fn action(
         show(ui, d);
         return Ok(());
     }
+    if cmd == "detail" {
+        let row = d.grid.get_mut(idx / 5).ok_or("节次已变化")?;
+        let day = idx % 5;
+        row.split[day] = true;
+        d.pending.clear();
+        ui.set_course_pending(s(""));
+        ui.set_course_detail(index);
+        ui.set_course_detail_label(s(format!(
+            "周{} · 第 {} 节",
+            ["一", "二", "三", "四", "五"][day],
+            row.id
+        )));
+        ui.set_course_odd(field(&row.cells[day][0], "subject"));
+        ui.set_course_other(field(&row.cells[day][1], "subject"));
+        return Ok(());
+    }
     if !matches!(cmd, "save" | "undo") {
         d.restored = false;
     }
     if cmd == "import" {
         model::parse_error(text)?;
         let data = serde_json::from_str(text).map_err(|_| "课表 JSON 格式无效")?;
+        d.grid = grid(&data);
         d.data = data;
         d.invalid = false;
         ui.set_course_tab(0);
@@ -258,6 +464,14 @@ pub(super) fn action(
     } else if d.invalid {
         return Err("请先修复原课表".into());
     } else if cmd == "save" {
+        if d.grid.iter().any(|r| {
+            r.cells
+                .iter()
+                .flatten()
+                .all(|c| c["subject"].as_str().unwrap_or("").is_empty())
+        }) {
+            return Err("空节次不会写入课表，请填写科目或移除该行".into());
+        }
         let c = change(d);
         c.validate(&paths::data_dir())?;
         if d.pending != "save" {
@@ -291,6 +505,7 @@ pub(super) fn action(
         return Ok(());
     } else if cmd == "undo" {
         let (data, original) = d.undo.take().ok_or("没有可撤销的保存")?;
+        d.grid = grid(&data);
         d.data = data;
         d.restored = true;
         d.settings = model::defaults();
@@ -299,92 +514,69 @@ pub(super) fn action(
         }
         ui.set_course_message(s("已恢复上次保存前的草稿，确认保存后生效"));
     } else {
-        let path = rows_path(ui);
         let rule = ui.get_course_rule() as usize;
         match cmd {
-            "currentWeek" | "lastWeek" => d.settings[cmd] = json!(index),
-            "firstWeekStart" | "lastWeekEnd" => d.settings[cmd] = json!(text),
-            "new-rule" => {
-                let rules = d.data["exceptions"].as_array_mut().ok_or("日期例外无效")?;
-                if rules.len() >= 730 {
-                    return Err("日期例外最多 730 条".into());
+            "lastWeek" | "firstWeekStart" => {
+                if cmd == "lastWeek" {
+                    d.settings[cmd] = json!(index);
+                } else {
+                    d.settings[cmd] = json!(iso(text)?);
                 }
-                ui.set_course_rule(rules.len() as i32);
-                rules.push(json!({"date":"","patches":[]}));
+                d.settings["lastWeekEnd"] = json!("");
+                if d.settings["firstWeekStart"] == "" {
+                    d.settings["firstWeekStart"] = json!(ui.get_course_first().as_str());
+                }
+                show_term(ui, d);
+            }
+            "new-rule" | "date" => {
+                let date = iso(text)?;
+                let rules = d.data["exceptions"].as_array_mut().ok_or("日期列表无效")?;
+                if rules
+                    .iter()
+                    .enumerate()
+                    .any(|(k, r)| r["date"] == date && (cmd == "new-rule" || k != rule))
+                {
+                    return Err("该日期已有调休，请直接选择原记录".into());
+                }
+                if cmd == "new-rule" {
+                    if rules.len() >= 730 {
+                        return Err("调休日期最多 730 条".into());
+                    }
+                    ui.set_course_rule(rules.len() as i32);
+                    rules.push(json!({"date":date,"weekday":1,"parity":if ui.get_course_even(){"even"}else{"odd"}}));
+                } else {
+                    rules.get_mut(rule).ok_or("请选择日期")?["date"] = json!(date);
+                }
             }
             "del-rule" => {
-                if let Some(r) = d.data["exceptions"]
+                if let Some(rules) = d.data["exceptions"]
                     .as_array_mut()
                     .filter(|r| rule < r.len())
                 {
-                    r.remove(rule);
+                    rules.remove(rule);
                 }
             }
-            "date" | "holiday" | "weekday" | "parity" => {
+            "weekday" | "parity" => {
                 let r = d.data["exceptions"].get_mut(rule).ok_or("请先添加日期")?;
-                match cmd {
-                    "date" => {
-                        r[cmd] = json!(text);
-                        ui.get_course_dates()
-                            .set_row_data(rule, s(if text.is_empty() { "新日期" } else { text }));
-                    }
-                    "holiday" => r[cmd] = json!(index == 1),
-                    "weekday" if index == 0 => {
-                        let obj = r.as_object_mut().ok_or("日期无效")?;
-                        obj.remove("weekday");
-                        obj.remove("parity");
-                    }
-                    "weekday" => r[cmd] = json!(index),
-                    _ => r[cmd] = json!(["auto", "odd", "even"][idx.min(2)]),
+                if ui.get_course_legacy() {
+                    return Err("请先备份旧规则，再移除该日记录".into());
                 }
-            }
-            "add" => {
-                if ui.get_course_tab() == 2 && d.data.pointer(&path).is_none() {
-                    d.data["exceptions"].get_mut(rule).ok_or("请先添加日期")?["patches"] =
-                        json!([]);
-                }
-                let rows = d
-                    .data
-                    .pointer_mut(&path)
-                    .and_then(Value::as_array_mut)
-                    .ok_or("无法添加课程")?;
-                if rows.len() >= 40 {
-                    return Err("每天最多 40 节".into());
-                }
-                let id = (1..=41)
-                    .map(|n| n.to_string())
-                    .find(|id| rows.iter().all(|r| r["id"] != id.as_str()))
-                    .unwrap();
-                rows.push(json!({"id":id}));
-            }
-            "delete" => {
-                if let Some(rows) = d
-                    .data
-                    .pointer_mut(&path)
-                    .and_then(Value::as_array_mut)
-                    .filter(|r| idx < r.len())
-                {
-                    rows.remove(idx);
-                }
-            }
-            "id" | "subject" | "start" | "end" | "note" | "remove" => {
-                let r = d
-                    .data
-                    .pointer_mut(&path)
-                    .and_then(|v| v.get_mut(idx))
-                    .ok_or("课程已变化")?;
-                if cmd == "remove" {
-                    r[cmd] = json!(text == "1");
-                } else if ui.get_course_tab() == 2
-                    && text.is_empty()
-                    && matches!(cmd, "subject" | "start" | "end")
-                {
-                    r.as_object_mut().ok_or("节次无效")?.remove(cmd);
+                if cmd == "weekday" {
+                    r[cmd] = json!(index + 1);
                 } else {
-                    r[cmd] = json!(text);
+                    r[cmd] = json!(if index == 0 { "odd" } else { "even" });
+                }
+                if r["weekday"].is_null() {
+                    r["weekday"] = json!(1);
+                }
+                if r["parity"].is_null() || r["parity"] == "auto" {
+                    r["parity"] = json!(if ui.get_course_even() { "even" } else { "odd" });
                 }
             }
-            _ => return Err("无效的编辑操作".into()),
+            _ => {
+                edit_grid(&mut d.grid, cmd, idx, text)?;
+                apply_grid(&mut d.data, &d.grid);
+            }
         }
     }
     d.dirty = true;
@@ -393,9 +585,146 @@ pub(super) fn action(
     ui.set_course_pending(s(""));
     if matches!(
         cmd,
-        "import" | "undo" | "new-rule" | "del-rule" | "add" | "delete" | "weekday" | "remove"
+        "import"
+            | "undo"
+            | "new-rule"
+            | "del-rule"
+            | "add"
+            | "delete"
+            | "weekday"
+            | "parity"
+            | "date"
     ) {
         show(ui, d);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_times_and_local_splits_preserve_other_cells() {
+        let mut data = model::sample().unwrap();
+        data["odd"]["1"][1]["note"] = json!("班级备注");
+        data["exceptions"] = json!([{"date":"2026-12-19","weekday":1,"parity":"even","patches":[{"id":"2","remove":true}]}]);
+        let original = data.clone();
+        let mut rows = grid(&data);
+        assert_eq!(rows.len(), 6);
+        apply_grid(&mut data, &rows);
+        assert_eq!(original, data);
+        edit_grid(&mut rows, "start", 1, "08:32").unwrap();
+        edit_grid(&mut rows, "odd", 5, "科学").unwrap();
+        apply_grid(&mut data, &rows);
+        for week in WEEKS {
+            for day in 1..=5 {
+                assert_eq!(data[week][day.to_string()][1]["start"], "08:32");
+            }
+            assert_eq!(data[week]["1"][1]["subject"], "科学");
+        }
+        rows[1].split[0] = true;
+        edit_grid(&mut rows, "even", 5, "体育").unwrap();
+
+        apply_grid(&mut data, &rows);
+        assert_eq!(data["odd"]["1"][1]["subject"], "科学");
+        assert_eq!(data["odd"]["1"][1]["note"], "班级备注");
+        assert_eq!(data["even"]["1"][1]["subject"], "体育");
+        assert_eq!(data["exceptions"], original["exceptions"]);
+        model::parse_error(&data.to_string()).unwrap();
+    }
+
+    #[test]
+    fn imported_mixed_times_and_missing_days_round_trip() {
+        let mut data = model::sample().unwrap();
+        data["odd"]["1"][0]["end"] = json!("08:12");
+        let original = data.clone();
+        let rows = grid(&data);
+        assert_eq!(rows.len(), 7);
+        apply_grid(&mut data, &rows);
+        assert_eq!(data, original);
+    }
+
+    #[test]
+    fn render_week_and_date_rules_offscreen() {
+        use slint::platform::{
+            self,
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        };
+        struct Offscreen;
+        impl platform::Platform for Offscreen {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<Rc<dyn platform::WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        platform::set_platform(Box::new(Offscreen)).unwrap();
+        let ui = PanelWindow::new().unwrap();
+        ui.set_ui_font(s("Microsoft YaHei UI"));
+        ui.set_page(9);
+        ui.set_course_ready(true);
+        ui.set_course_instances(ModelRc::new(VecModel::from(vec![s("课程表 1")])));
+        let data = model::sample().unwrap();
+        let mut st = State::empty();
+        let mut settings = model::defaults();
+        settings["firstWeekStart"] = json!("2026-08-31");
+        st.course = Draft {
+            id: "offscreen-demo".into(),
+            grid: grid(&data),
+            initial: data.clone(),
+            data,
+            settings,
+            today: "2026-12-14".into(),
+            ..Default::default()
+        };
+        show(&ui, &st.course);
+        ui.window().set_size(slint::PhysicalSize::new(980, 680));
+        ui.show().unwrap();
+        assert_eq!(ui.get_course_week_label(), "第 16 周 · 双周");
+        let capture = |name: &str| {
+            if std::env::var_os("CLASSWIDGET_TEST_SNAPSHOTS").is_some() {
+                let _ = ui.window().take_snapshot().unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                platform::update_timers_and_animations();
+            }
+            let img = ui.window().take_snapshot().unwrap();
+            assert_eq!(img.width(), 980);
+            if let Some(dir) = std::env::var_os("CLASSWIDGET_TEST_SNAPSHOTS") {
+                std::fs::write(
+                    std::path::PathBuf::from(dir).join(format!("{name}.rgba")),
+                    img.as_bytes(),
+                )
+                .unwrap();
+            }
+        };
+        capture("week");
+        action(&ui, &mut st, "detail", 5, "").unwrap();
+        action(&ui, &mut st, "even", 5, "科学").unwrap();
+        assert_eq!(st.course.data["odd"]["1"][1]["subject"], "数学");
+        assert_eq!(st.course.data["even"]["1"][1]["subject"], "科学");
+        ui.set_course_other(s("科学"));
+        capture("detail");
+        action(&ui, &mut st, "view", 0, "").unwrap();
+        assert!(st.course.grid[1].split[0]);
+        action(&ui, &mut st, "tab", 1, "").unwrap();
+        capture("term");
+        action(&ui, &mut st, "tab", 2, "").unwrap();
+        action(&ui, &mut st, "new-rule", 0, "2026-12-19").unwrap();
+        action(&ui, &mut st, "weekday", 3, "").unwrap();
+        assert_eq!(
+            st.course.data["exceptions"][0],
+            json!({"date":"2026-12-19","parity":"even","weekday":4})
+        );
+        assert!(action(&ui, &mut st, "new-rule", 0, "2026-12-19").is_err());
+        capture("dates");
+        let position = slint::LogicalPosition::new(310., 255.);
+        let button = platform::PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(platform::WindowEvent::PointerPressed { position, button });
+        ui.window()
+            .dispatch_event(platform::WindowEvent::PointerReleased { position, button });
+        capture("picker");
+        ui.hide().unwrap();
+    }
 }

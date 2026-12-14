@@ -62,6 +62,64 @@ pub fn sample() -> Result<Value, String> {
     serde_json::from_str(&model(None)?).map_err(|e| e.to_string())
 }
 
+fn anchor(dir: &Path, id: &str) -> Option<Value> {
+    if id.contains(['/', '\\', ':']) {
+        return None;
+    }
+    std::fs::read(dir.join("storage").join(format!("{id}.json")))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|v| serde_json::from_str::<Value>(v["schedule.week-anchor.v1"].as_str()?).ok())
+}
+pub fn today() -> String {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+
+#[derive(Deserialize, PartialEq, Debug)]
+pub struct Term {
+    pub start: String,
+    pub week: i32,
+    pub message: String,
+}
+
+pub fn term(dir: &Path, id: &str, settings: &Value, date: &str) -> Result<Term, String> {
+    let input = json!({
+        "settings": {
+            "dataJson": "",
+            "firstWeekStart": settings["firstWeekStart"],
+            "lastWeek": settings["lastWeek"],
+            "currentWeek": settings["currentWeek"],
+            "lastWeekEnd": settings["lastWeekEnd"]
+        },
+        "anchor": anchor(dir, id),
+        "termOnly": true,
+        "today": date
+    });
+    let result = model(Some(input.to_string()))?;
+    serde_json::from_str(&result).map_err(|_| result)
+}
+
+// Never persist the calculated week in layout.json. Independent classes may
+// share one desktop, so only supply a common term when all schedules agree.
+pub fn calendar_week(dir: &Path, layout: &Layout, date: &str) -> Option<(i32, i32)> {
+    let mut common = None;
+    for instance in layout.instances.iter().filter(|i| matches(i)) {
+        let mut settings = defaults();
+        for (k, v) in snapshot(instance).as_object()? {
+            settings[k] = v.clone();
+        }
+        let term = term(dir, &instance.id, &settings, date).ok()?;
+        let total = settings["lastWeek"].as_i64()? as i32;
+        let state = (term.start, term.week.clamp(1, total), total);
+        if common.as_ref().is_some_and(|prev| prev != &state) {
+            return None;
+        }
+        common = Some(state);
+    }
+    common.map(|(_, week, total)| (week, total))
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Change {
     pub id: String,
@@ -78,12 +136,7 @@ impl Change {
                 return Err("课表和日期必须为文本".into());
             }
         }
-        let anchor = std::fs::read(dir.join("storage").join(format!("{}.json", self.id)))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|v| {
-                serde_json::from_str::<Value>(v["schedule.week-anchor.v1"].as_str()?).ok()
-            });
+        let anchor = anchor(dir, &self.id);
         let error = model(Some(
             json!({"settings":self.settings,"anchor":anchor}).to_string(),
         ))?;
@@ -126,6 +179,40 @@ mod tests {
             original: json!({}),
             settings,
         }
+    }
+
+    #[test]
+    fn saved_calibration_advances_without_changing_the_old_setting() {
+        let dir = std::env::temp_dir().join(classroom_security::random_nonce());
+        std::fs::create_dir_all(dir.join("storage")).unwrap();
+        let file = dir.join("storage/demo.json");
+        let monday=20794 /* Monday 2026-12-07, days since Unix epoch */;
+        let anchor = json!({"currentWeek":15,"monday":monday});
+        std::fs::write(
+            &file,
+            json!({"schedule.week-anchor.v1":anchor.to_string()}).to_string(),
+        )
+        .unwrap();
+        let t = term(&dir, "demo", &defaults(), "2026-12-14").unwrap();
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir.join("storage")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_eq!((t.week, t.start.as_str()), (16, "2026-08-31"));
+    }
+    #[test]
+    fn term_crosses_monday_and_calendar_never_guesses_between_classes() {
+        let mut layout:Layout=serde_json::from_value(json!({"instances":[{"id":"demo","package":"dev.classwidget.schedule","widget":"schedule","monitor":"primary","x":3,"y":2,"w":6,"h":14,"settings":{"firstWeekStart":"2026-08-31","lastWeek":21}}]})).unwrap();
+        let dir = Path::new(".");
+        assert_eq!(calendar_week(dir, &layout, "2026-12-13"), Some((15, 21)));
+        assert_eq!(calendar_week(dir, &layout, "2026-12-14"), Some((16, 21)));
+        assert_eq!(calendar_week(dir, &layout, "2027-02-01"), Some((21, 21)));
+        let mut other = layout.instances[0].clone();
+        other.id = "other".into();
+        other
+            .settings
+            .insert("firstWeekStart".into(), json!("2026-09-07"));
+        layout.instances.push(other);
+        assert_eq!(calendar_week(dir, &layout, "2026-12-14"), None);
     }
     #[test]
     fn checks_widget_rules_and_merged_patches() {

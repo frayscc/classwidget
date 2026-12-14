@@ -573,6 +573,82 @@ mod tests {
         .unwrap();
         (Sandbox(dir), a, password)
     }
+    // Run the real IPC listener in a child test process without attaching
+    // another desktop host or sharing the running teacher's profile.
+    #[test]
+    fn schedule_ipc_in_private_process() {
+        const KEY: &str = "CW_TEST_SCHEDULE_PROFILE";
+        let Ok(name) = std::env::var(KEY) else {
+            let name = format!("cw-schedule-{}", classroom_security::random_nonce());
+            let dir = std::env::temp_dir().join(&name);
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "security::tests::schedule_ipc_in_private_process",
+                ])
+                .env(KEY, name)
+                .env("CLASSWIDGET_DATA_DIR", &dir)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stdout)
+            );
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+            return;
+        };
+        assert!(name.starts_with("cw-schedule-") && !name.contains(['/', '\\', ':']));
+        let dir = std::env::temp_dir().join(name);
+        assert_eq!(paths::data_dir(), dir);
+        std::fs::create_dir(&dir).unwrap();
+        let sandbox = Sandbox(dir);
+        let path = sandbox.0.join("layout.json");
+        let layout: Layout = serde_json::from_value(json!({"instances":[{
+            "id":"demo","package":"dev.classwidget.schedule","widget":"schedule",
+            "monitor":"primary","x":3,"y":2,"w":6,"h":14,"settings":{"theme":"dark"}
+        }]}))
+        .unwrap();
+        layout.save(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        start().unwrap();
+        let password = classroom_security::random_nonce();
+        request(
+            Op::Initialize {
+                password: password.clone(),
+                confirmation: password.clone(),
+            },
+            None,
+        )
+        .unwrap();
+        let save = || {
+            let mut settings = crate::schedule_manager::defaults();
+            settings["firstWeekStart"] = json!("2026-08-31");
+            let mut data = crate::schedule_manager::sample().unwrap();
+            data["exceptions"] = json!([{"date":"2026-12-19","weekday":4,"parity":"even"}]);
+            settings["dataJson"] = json!(data.to_string());
+            Op::SaveSchedule(Box::new(crate::schedule_manager::Change {
+                id: "demo".into(),
+                original: json!({}),
+                settings,
+            }))
+        };
+        assert!(request(save(), None).is_err());
+        let old = request(Op::Unlock(password.clone()), None).unwrap()["session"].as_u64();
+        request(Op::Lock, None).unwrap();
+        let active = request(Op::Unlock(password), None).unwrap()["session"].as_u64();
+        assert!(request(save(), old).is_err());
+        assert_eq!(before, std::fs::read(&path).unwrap());
+        request(save(), active).unwrap();
+        assert!(request(save(), active).is_err());
+        let saved = Layout::load(&path).unwrap();
+        assert_eq!(saved.instances[0].settings["theme"], "dark");
+        assert_eq!(
+            crate::schedule_manager::calendar_week(&sandbox.0, &saved, "2026-12-14"),
+            Some((16, 21))
+        );
+    }
+
     #[test]
     fn actual_management_operations_default_deny_without_writing_files() {
         let (sandbox, a, password) = fixture();
