@@ -1,3 +1,15 @@
+# Phase 21 · 教室外观与天气
+
+[0.10.0 桌面集成测试版](phase21/README.md)为九个组件增加独立色板、透明和玻璃材质，新增昼夜壁纸和天气卡片，扩展快捷方式。保留 0.9.0 服务端，不需要更新校内服务器。未发布，等待实机验收。
+
+# Phase 20 · 教室桌面与通知提示音
+
+[0.9.0 候选版与验收](phase20/README.md)新增六套壁纸、天气联动、轻动画、快捷方式、翻页时钟及普通和重要通知的提示音。已移除语音合成和模型分发，保留原有通知功能。尚未发布或部署到学校。
+
+# Phase 19 · 本机离线语音试用
+
+分支 `feature/offline-tts`，详见[变更与验收](phase19/README.md)和[部署前检查](phase19/delivery.md)。本机单容器与 Windows 客户端已联调。0.8.0 服务端已通过 GitHub Actions 推送至 Docker Hub，详见 [J1900 升级、Distill 导入与回退](phase19/upgrade-0.8.0.md)。生产部署由用户执行。公开 main 对应 0.7.1 的脱敏快照，完整本机历史不直接推送到公开分支。
+
 # Phase 18 · 课堂显示和现场操作
 
 分支 `codex/phase18-classroom-ux`。参见 [0.7.1 使用说明和试运行升级](phase18/README.md)，[公开构建已完成](https://github.com/frayscc/classwidget/actions/runs/50954582134)。不包含正式发布或现场部署。

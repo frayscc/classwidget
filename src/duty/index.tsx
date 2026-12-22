@@ -2,7 +2,7 @@ import { createMemo, For, Show } from "solid-js";
 import { mount, useResponsive, useSettings, type Style } from "@vitrine/sdk";
 import { surface } from "../../shared/surfaces";
 import { cardPadding, contentWidth } from "../../shared/layout";
-import { tokens } from "../../shared/design-tokens";
+import { classroomHeading, tokens } from "../../shared/design-tokens";
 import { font } from "../../shared/typography";
 import { usePalette } from "../../shared/theme";
 import {
@@ -36,7 +36,7 @@ function Duty() {
 
   const isSkipRank = () => s().displayMode === "skip_rank";
   const roles = () => large() && s().showRoles && !view().flexible;
-  const headerSize = () => large() ? 26 : 20;
+  const headerSize = () => classroomHeading(size().height);
   const grid = createMemo(() => {
     const height = contentWidth(size().height, pad()) - Math.ceil(headerSize() * tokens.lineHeight) - tokens.space.tight;
     const result = memberGrid(view(), roles(), s().showLeaderCounts, contentWidth(size().width, pad()), height);
@@ -323,10 +323,10 @@ function Duty() {
                             <text style={{ ...font(grid().size, 1, 600), textOverflow: "ellipsis", minWidth: 0,
                               flexShrink: 1, color: member.isLeader ? p().chipAccentFg : p().text }}>{member.name}</text>
                             <Show when={member.badge}>
-                              <view style={{ width: member.badgeWidth, height: 23, borderRadius: tokens.radiusSmall,
-                                flexShrink: 0, alignSelf: "flex-start", alignItems: "center", justifyContent: "center",
+                              <view style={{ width: member.badgeWidth, height: 19, borderRadius: tokens.radiusBadge,
+                                flexShrink: 0, alignSelf: "center", alignItems: "center", justifyContent: "center",
                                 background: member.isLeader ? p().chipAccentFg : p().chipAccentBg }}>
-                                <text style={{ ...font(20, 1, 600), lineHeight: tokens.displayLineHeight,
+                                <text style={{ ...font(tokens.type.dutyBadge, 1, 600), lineHeight: tokens.displayLineHeight,
                                   color: member.isLeader ? p().chipAccentBg : p().chipAccentFg }}>{member.badge}</text>
                               </view>
                             </Show>

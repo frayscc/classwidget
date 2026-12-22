@@ -5,6 +5,7 @@
 //! metrics collector, the icon-geometry poller and network requests, which
 //! report back through a channel and wake the loop with `WM_APP_WAKE`.
 
+mod shortcut_drop;
 pub(crate) mod thumbnails;
 
 use std::cell::RefCell;
@@ -112,6 +113,7 @@ pub enum HostMsg {
 }
 
 enum Event {
+    FileTransfer(Box<shortcut_drop::Transfer>),
     Fetch {
         instance: String,
         payload: String,
@@ -172,6 +174,7 @@ struct Live {
     appear: bool,
     /// Last serialized settings sent to QuickJS (used to skip redundant dispatches).
     last_settings: String,
+    weather_revision: u64,
     campus_badge: Option<String>,
     placeholder: Option<&'static str>,
     campus_active: bool,
@@ -242,6 +245,7 @@ pub struct Runtime {
     tx: Sender<Event>,
     rx: Receiver<Event>,
     banner: crate::campus::banner::Banner,
+    drop_tile: Option<shortcut_drop::Tile>,
     locked: bool,
     display_off: bool,
     fullscreen: bool,
@@ -264,6 +268,8 @@ pub struct Runtime {
     calendar_day: String,
     dev_stamp: Option<std::time::SystemTime>,
     /// Blurred wallpapers for `backdropFilter`, shared by all widgets.
+    paper: crate::paper::Paper,
+    weather: crate::paper::weather::Feed,
     backdrops: BackdropCache,
     wallpaper_timer: bool,
     /// Widget count at the last backdrop sweep.
@@ -331,6 +337,7 @@ impl Runtime {
             tx,
             rx,
             banner: Default::default(),
+            drop_tile: None,
             locked: false,
             display_off: false,
             fullscreen: false,
@@ -346,6 +353,8 @@ impl Runtime {
             quit: false,
             calendar_day: String::new(),
             dev_stamp: DEV_DIR.get().and_then(|d| tree_stamp(d)),
+            paper: Default::default(),
+            weather: Default::default(),
             backdrops: BackdropCache::new(),
             wallpaper_timer: false,
             swept_count: 0,
@@ -513,15 +522,29 @@ impl Runtime {
         }
     }
 
-    pub(crate) fn save_layout(&self) {
+    fn save_layout(&self) -> bool {
         if !crate::security::is_unlocked() {
-            return;
+            return false;
         }
         if let Err(e) =
             crate::security::local_mutate(crate::security::Op::SaveLayout(self.layout.clone()))
         {
             log::error!("saving layout: {e}");
+            // A native modal loop must not hold the classroom transaction.
+            std::thread::spawn(move || {
+                let msg: Vec<_> = format!("未保存桌面布局。{e}\0").encode_utf16().collect();
+                unsafe {
+                    let _ = MessageBoxW(
+                        None,
+                        PCWSTR(msg.as_ptr()),
+                        w!("ClassWidget"),
+                        MB_OK | MB_ICONWARNING,
+                    );
+                }
+            });
+            return false;
         }
+        true
     }
 
     /// Re-reads packages and layout from disk and reconciles running widgets.
@@ -605,6 +628,8 @@ impl Runtime {
                 live.dates = None;
                 live.announcements = None;
                 live.attendance = None;
+                live.weather_revision = 0;
+                live.pressed = None;
                 live.entry = entry;
             } else {
                 self.spawn(entry);
@@ -785,6 +810,7 @@ impl Runtime {
                     anim: None,
                     appear: true,
                     last_settings: settings,
+                    weather_revision: 0,
                     campus_badge: None,
                     placeholder: None,
                     campus_active: false,
@@ -810,7 +836,15 @@ impl Runtime {
 
     /// Positions every widget window from the layout (creating windows when attached).
     pub(crate) fn relayout(&mut self) {
-        self.monitors = monitors::monitors();
+        let monitors = monitors::monitors();
+        if !monitors
+            .iter()
+            .map(|m| (&m.device, m.rect))
+            .eq(self.monitors.iter().map(|m| (&m.device, m.rect)))
+        {
+            self.paper.reset();
+        }
+        self.monitors = monitors;
         let grid = self.layout.grid;
         for live in &mut self.widgets {
             if live.anim.is_some() {
@@ -860,12 +894,16 @@ impl Runtime {
     }
 
     pub(crate) fn update_routing(&self) {
+        let unlocked = crate::security::is_unlocked();
         if let Ok(mut r) = self.routing.write() {
             r.targets = self
                 .widgets
                 .iter()
                 .filter(|l| {
-                    l.inst.widget.interactive && l.window.is_some() && l.inst.failed.is_none()
+                    l.inst.widget.interactive
+                        && l.window.is_some()
+                        && l.inst.failed.is_none()
+                        && (unlocked || crate::shortcuts::is_card(&l.entry))
                 })
                 .map(|l| Target {
                     key: l.key,
@@ -873,7 +911,8 @@ impl Runtime {
                     rect: l.screen,
                 })
                 .collect();
-            r.suspended = self.edit.is_some() || !crate::security::is_unlocked();
+            r.suspended =
+                self.edit.is_some() || self.locked || self.display_off || r.targets.is_empty();
         }
     }
 
@@ -909,6 +948,8 @@ impl Runtime {
     }
 
     fn detach(&mut self) {
+        self.drop_tile = None;
+        self.paper.reset();
         self.end_registration();
         for live in &mut self.widgets {
             Self::destroy_window(live);
@@ -963,6 +1004,7 @@ impl Runtime {
         EDITING.store(self.edit.is_some(), std::sync::atomic::Ordering::Relaxed);
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
+                Event::FileTransfer(job) => job.submit(self),
                 Event::Fetch { instance, payload } => {
                     if let Some(l) = self.widgets.iter_mut().find(|l| l.entry.id == instance) {
                         l.inst.deliver("fetch", &payload);
@@ -1030,7 +1072,31 @@ impl Runtime {
         let mut announcement_instances = 0;
         let mut attendance_instances = 0;
         let paused = self.paused();
-        let mut timeout = 250;
+        let weather_card = self.widgets.iter().any(|live| {
+            live.entry.package == crate::data_core::TEACHING_PACKAGE
+                && live.entry.widget == "weather"
+        });
+        let cfg = &self.config.wallpaper;
+        let city = if cfg.weather && cfg.valid() {
+            cfg.city.trim()
+        } else {
+            ""
+        };
+        let coords = self.weather.poll(city, paused, weather_card);
+        let (paper_changed, mut timeout) = self.paper.tick(
+            &self.config.wallpaper,
+            &self.gpu,
+            &self.dc,
+            self.hinst,
+            self.layer.as_ref(),
+            &self.monitors,
+            paused,
+            coords,
+        );
+        timeout = timeout.min(self.weather.timeout());
+        if paper_changed {
+            self.refresh_wallpapers(true);
+        }
         let host_id = self.host.0 as isize;
         let now_i = Instant::now();
         self.dying.retain_mut(|(live, deadline)| {
@@ -1101,14 +1167,26 @@ impl Runtime {
                 })
                 .cloned();
             let mut placeholder = waiting_message(&live.entry, &presentation, attendance_supported);
-            if live.timetable.as_ref() != timetable
+            let weather = live.entry.package == crate::data_core::TEACHING_PACKAGE
+                && live.entry.widget == "weather";
+            if (weather && live.weather_revision != self.weather.revision)
+                || live.timetable.as_ref() != timetable
                 || live.dates.as_ref() != dates
                 || live.announcements != announcements
                 || live.attendance.as_ref() != attendance
             {
                 let pkg =
                     resolve_package_in(&self.packages, &live.entry.package, &live.entry.widget);
-                let (settings, badge) = if let Some(view) = attendance {
+                let (settings, badge) = if weather {
+                    let mut settings = crate::data_core::widget_settings(
+                        pkg,
+                        &live.entry,
+                        &self.empty,
+                        &self.calendar_day,
+                    );
+                    settings.insert("_weather".into(), self.weather.payload.clone());
+                    (Value::Object(settings).to_string(), None)
+                } else if let Some(view) = attendance {
                     let mut settings = crate::data_core::widget_settings(
                         pkg,
                         &live.entry,
@@ -1155,6 +1233,7 @@ impl Runtime {
                 if updated {
                     live.last_settings = settings;
                     live.attendance = attendance.cloned();
+                    live.weather_revision = self.weather.revision;
                     live.timetable = timetable.cloned();
                     live.dates = dates.cloned();
                     live.announcements = announcements;
@@ -1332,7 +1411,7 @@ impl Runtime {
                     if self.backdrops.store.is_stale() {
                         self.backdrops
                             .store
-                            .set_sources(crate::glass::sources(&self.monitors));
+                            .set_sources(self.paper.sources(&self.monitors));
                     }
                     crate::glass::monitor_at(&self.monitors, &live.screen).map(|m| {
                         self.backdrops
@@ -1444,6 +1523,7 @@ impl Runtime {
             }
             self.queue_sheet_previews();
         }
+        shortcut_drop::poll(self, &mut timeout);
         timeout
     }
 
@@ -1651,7 +1731,7 @@ impl Runtime {
         let mut changed = self
             .backdrops
             .store
-            .set_sources(crate::glass::sources(&self.monitors));
+            .set_sources(self.paper.sources(&self.monitors));
         if always && !changed {
             self.backdrops.store.clear();
             changed = true;
@@ -1732,6 +1812,7 @@ impl Runtime {
         self.dying.clear();
         self.backdrops.store.clear();
         self.banner = Default::default();
+        self.paper.reset();
         self.gpu = gpu;
         self.dc = dc;
         self.relayout();
@@ -1876,22 +1957,37 @@ impl Runtime {
     }
 
     fn pointer(&mut self, ev: PointerEvent) {
-        if !crate::security::is_unlocked() {
+        if self.edit.is_some() || self.locked || self.display_off {
             return;
         }
         let Some(i) = self.widgets.iter().position(|l| l.key == ev.key) else {
             return;
         };
-        if matches!(
-            ev.kind,
-            PointerKind::Down
-                | PointerKind::Up
-                | PointerKind::Wheel
-                | PointerKind::RightDown
-                | PointerKind::RightUp
-        ) && !crate::security::activity()
+        // Classroom Lock blocks every management action. Only the official
+        // launcher can handle a left click on a previously configured slot.
+        let shortcut = crate::shortcuts::is_card(&self.widgets[i].entry);
+        if shortcut && !matches!(ev.kind, PointerKind::RightDown | PointerKind::RightUp) {
+            if self.paused() || !crate::security::shortcuts_configured() {
+                return;
+            }
+        } else if !crate::security::is_unlocked() {
+            return;
+        }
+        if (!shortcut || matches!(ev.kind, PointerKind::RightDown | PointerKind::RightUp))
+            && matches!(
+                ev.kind,
+                PointerKind::Down
+                    | PointerKind::Up
+                    | PointerKind::Wheel
+                    | PointerKind::RightDown
+                    | PointerKind::RightUp
+            )
+            && !crate::security::activity()
         {
             return;
+        }
+        if shortcut && ev.kind == PointerKind::Move {
+            shortcut_drop::arm(self, i, ev.pt);
         }
         if ev.kind == PointerKind::RightUp {
             self.end_registration();
@@ -1998,7 +2094,20 @@ impl Runtime {
             PointerKind::Up => {
                 send(&mut live.inst, "pointerup", node, 0.0);
                 if live.pressed.take() == Some(node) {
-                    send(&mut live.inst, "click", node, 0.0);
+                    if shortcut
+                        && let Some(slot) = live
+                            .inst
+                            .renderer
+                            .scene
+                            .node(node)
+                            .and_then(|n| n.attr("dataShortcutId"))
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse::<usize>().ok())
+                    {
+                        crate::shortcuts::open(&live.entry, slot);
+                    } else {
+                        send(&mut live.inst, "click", node, 0.0);
+                    }
                 }
             }
             PointerKind::Wheel => send(
@@ -2195,7 +2304,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.7.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.10.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,
@@ -2303,7 +2412,10 @@ impl Runtime {
             settings: Map::new(),
         };
         self.layout.instances.push(entry.clone());
-        self.save_layout();
+        if !self.save_layout() {
+            self.layout.instances.pop();
+            return;
+        }
         self.spawn(entry);
         self.relayout();
         self.update_plan();
@@ -2314,8 +2426,14 @@ impl Runtime {
         if !crate::security::is_unlocked() {
             return;
         }
-        self.layout.instances.retain(|i| i.id != id);
-        self.save_layout();
+        let Some(index) = self.layout.instances.iter().position(|i| i.id == id) else {
+            return;
+        };
+        let removed = self.layout.instances.remove(index);
+        if !self.save_layout() {
+            self.layout.instances.insert(index, removed);
+            return;
+        }
         if let Some(pos) = self.widgets.iter().position(|l| l.entry.id == id) {
             let mut live = self.widgets.remove(pos);
             // Fade and shrink, then destroy (see `tick`).
@@ -2412,8 +2530,13 @@ impl Runtime {
                 cells,
                 from,
             } => {
+                let Some(old) = self.layout.instance(&id).cloned() else {
+                    return;
+                };
                 self.set_entry(&id, &monitor, cells);
-                self.save_layout();
+                if !self.save_layout() {
+                    self.set_entry(&id, &old.monitor, (old.x, old.y, old.w, old.h));
+                }
                 self.settle(&id, from);
                 self.relayout();
             }
@@ -2744,7 +2867,7 @@ pub(crate) fn ensure_official_suite(epoch: u64) -> Result<bool, String> {
         use std::cmp::Ordering;
         match vitrine_widgets::manifest::compare_versions(
             &pkg.manifest.version,
-            crate::brand::VERSION,
+            crate::brand::TEACHING_VERSION,
         ) {
             Ordering::Greater => return Ok(false),
             Ordering::Equal
@@ -3260,6 +3383,7 @@ pub fn run() -> Result<(), String> {
         shellapi::set_menu_theme(vitrine_script::appearance::is_dark());
 
         let mut rt = Runtime::new(hinst, host)?;
+        let ole = windows::Win32::System::Ole::OleInitialize(None).is_ok();
         rt.install_bundled();
         input::start(rt.routing.clone(), host);
         start_icon_poller(rt.routing.clone());
@@ -3305,6 +3429,9 @@ pub fn run() -> Result<(), String> {
             }
         });
         let _ = DestroyWindow(host);
+        if ole {
+            windows::Win32::System::Ole::OleUninitialize();
+        }
         CoUninitialize();
     }
     Ok(())

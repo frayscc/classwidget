@@ -9,7 +9,7 @@ import './announcements.css';
 type Item = Schema<'AnnouncementItem'>;
 type Feed = Schema<'Announcements'>;
 type Command = Schema<'AnnouncementWrite'>;
-type Content = Pick<Item, 'title' | 'body' | 'priority' | 'pinned' | 'speak' | 'startDate' | 'endDate'>;
+type Content = Pick<Item, 'title' | 'body' | 'priority' | 'pinned' | 'chime' | 'startDate' | 'endDate'>;
 export type AnnouncementDraft = Content & {
   source?: Item;
   additionalClassIds: string[];
@@ -31,8 +31,8 @@ function range(item: Content) {
   if (!item.endDate) return item.startDate + ' 起长期有效';
   return item.startDate === item.endDate ? item.startDate : item.startDate + ' 至 ' + item.endDate;
 }
-function content({ title, body, startDate, endDate, pinned, priority, speak }: Content): Content {
-  return { title: title.trim(), body: body.trim(), startDate, endDate, pinned, priority, ...(priority === 'important' ? { speak: !!speak } : {}) };
+function content({ title, body, startDate, endDate, pinned, priority, chime }: Content): Content {
+  return { title: title.trim(), body: body.trim(), startDate, endDate, pinned, priority, chime: !!chime };
 }
 function previewIssue(draft: AnnouncementDraft, today: string) {
   const { title, body, startDate, endDate } = content(draft);
@@ -68,7 +68,7 @@ function Preview({ value }: { value: Content }) {
         </small>
       </header>
       <strong>{value.title.trim() || '通知标题'}</strong>
-      {value.speak && value.priority === 'important' && <small>教室语音播报 · 一次</small>}
+      {value.chime && <small>播放提示音</small>}
       <p>{value.body.trim() || '填写正文后在这里查看内容。'}</p>
     </div>
   );
@@ -262,47 +262,46 @@ function Editor({
             onChange={(e) => set({ body: e.target.value })}
           />
         </label>
-        {api.editable && (
-          <div className="an-choices">
-            <div className="tt-toggle" role="group" aria-label="重要程度">
-              <button
-                type="button"
-                aria-pressed={draft.priority === 'normal'}
-                onClick={() => set({ priority: 'normal', speak: false })}
-              >
-                普通通知
-              </button>
-              <button
-                type="button"
-                disabled={!canElevate}
-                aria-pressed={draft.priority === 'important'}
-                onClick={() => set({ priority: 'important' })}
-              >
-                重要提醒
-              </button>
-            </div>
-            <label>
-              <input
-                type="checkbox"
-                checked={draft.pinned}
-                disabled={!canElevate}
-                onChange={(e) => set({ pinned: e.target.checked })}
-              />
-              置顶显示
-            </label>
-            {draft.priority === 'important' && (
+        <div className="an-choices">
+          {api.editable && (
+            <>
+              <div className="tt-toggle" role="group" aria-label="重要程度">
+                <button
+                  type="button"
+                  aria-pressed={draft.priority === 'normal'}
+                  onClick={() => set({ priority: 'normal' })}
+                >
+                  普通通知
+                </button>
+                <button
+                  type="button"
+                  disabled={!canElevate}
+                  aria-pressed={draft.priority === 'important'}
+                  onClick={() => set({ priority: 'important' })}
+                >
+                  重要提醒
+                </button>
+              </div>
               <label>
                 <input
                   type="checkbox"
-                  checked={!!draft.speak}
+                  checked={draft.pinned}
                   disabled={!canElevate}
-                  onChange={(e) => set({ speak: e.target.checked })}
+                  onChange={(e) => set({ pinned: e.target.checked })}
                 />
-                语音播报
+                置顶显示
               </label>
-            )}
-          </div>
-        )}
+            </>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              checked={!!draft.chime}
+              onChange={(e) => set({ chime: e.target.checked })}
+            />
+            播放提示音
+          </label>
+        </div>
         <div className="an-choices">
           <label>
             开始日期
@@ -488,10 +487,11 @@ export function Announcements({ api, account, classId, draft, update, refresh, o
     (targets.length !== draft.additionalClassIds.length + 1 ||
       ((draft.priority === 'important' || (draft.pinned && !owner?.pinned)) &&
         targets.some((c) => c.role === 'subject')));
-  const pinOnly =
+  const metadataOnly =
     owner &&
     draft &&
-    JSON.stringify({ ...content(draft), pinned: owner.pinned }) === JSON.stringify(content(owner));
+    JSON.stringify({ ...content(draft), pinned: owner.pinned, chime: !!owner.chime }) ===
+      JSON.stringify(content(owner));
   const previous = draft?.pendingId ?? pending;
   const blocked = submitting || !!previous || !feed.data || feed.isError || !!stale || noAccess;
   const issue = draft && previewIssue(draft, api.date);
@@ -794,7 +794,6 @@ export function Announcements({ api, account, classId, draft, update, refresh, o
                 </p>
                 {(draft ?? selected).priority === 'important' && (
                   <p className="note">
-                    {(draft ?? selected).speak && '支持播报的教室会朗读一次标题和正文。'}
                     重要提醒在教室屏幕顶部显示约 15
                     秒。教室内任何人都可在横幅或托盘点击「确认收到」。关闭横幅不算确认。
                   </p>
@@ -833,8 +832,8 @@ export function Announcements({ api, account, classId, draft, update, refresh, o
             <p>显示时间 · {range(draft)}</p>
             {draft.priority === 'important' && (
               <p className="note">
-                {pinOnly
-                  ? '仅修改置顶状态，保留已有确认。'
+                {metadataOnly
+                  ? '只调整置顶或提示音，保留已有确认。'
                   : owner
                     ? '更新后将再次提醒教室并重新收集确认。'
                     : '生效后会额外提醒教室，请核对接收班级。'}

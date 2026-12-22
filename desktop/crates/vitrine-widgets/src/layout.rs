@@ -75,7 +75,28 @@ impl Layout {
 
     /// Atomic save (temp file + rename).
     pub fn save(&self, path: &Path) -> Result<()> {
-        fsutil::atomic_write(path, &serde_json::to_vec_pretty(self)?)
+        let bytes = serde_json::to_vec_pretty(self)?;
+        // A corrupt layout may only be replaced by explicit offline recovery.
+        let backup = path.with_extension("json.bak");
+        match std::fs::read(path) {
+            Ok(old) => {
+                serde_json::from_slice::<Layout>(&old)?;
+                if old == bytes && backup.is_file() {
+                    return Ok(());
+                }
+                fsutil::atomic_write(&backup, &old)?;
+                if old == bytes {
+                    return Ok(());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !backup.exists() {
+                    fsutil::atomic_write(&backup, &bytes)?
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+        fsutil::atomic_write(path, &bytes)
     }
 
     /// Whether the rectangle `(x, y, w, h)` overlaps any instance on `monitor`,
@@ -194,6 +215,26 @@ mod tests {
         l.save(&p).unwrap();
         assert_eq!(Layout::load(&p).unwrap(), l);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn previous_layout_survives_corruption_and_failed_save() {
+        let dir = std::env::temp_dir().join(new_instance_id());
+        let p = dir.join("layout.json");
+        let backup = dir.join("layout.json.bak");
+        let mut l = Layout::default();
+        l.instances.push(inst("a", "primary", 1, 2, 3, 4));
+        l.save(&p).unwrap();
+        let first = l.clone();
+        l.instances.clear();
+        l.save(&p).unwrap();
+        l.save(&p).unwrap();
+        assert_eq!(Layout::load(&backup).unwrap(), first);
+        std::fs::write(&p, [0; 80]).unwrap();
+        assert!(l.save(&p).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), [0; 80]);
+        assert_eq!(Layout::load(&backup).unwrap(), first);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

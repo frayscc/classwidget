@@ -3,12 +3,17 @@
 const retained = (item, day) => !item.withdrawn && (!item.endDate || item.endDate >= day);
 const contentKeys = ["title", "body", "startDate", "endDate", "priority"];
 
-export function announcementDisplay(board, speech = false) {
+// 0.7.1/0.8.0 snapshots and operation results can still contain the retired flag.
+export function publicAnnouncement({speak, ...item}) {
+  return item;
+}
+
+export function announcementDisplay(board, includeChime = false) {
   return {
     announcementRevision: board.revision,
     items: board.items.filter(item => retained(item, board.publishedDate)).map(
-      ({id, contentRevision, title, body, priority, pinned, startDate, endDate, updatedAt, speak}) =>
-        ({id, contentRevision, title, body, priority, pinned, startDate, endDate, updatedAt, ...(speech && speak ? {speak: true} : {})})
+      ({id, contentRevision, title, body, priority, pinned, startDate, endDate, updatedAt, chime}) =>
+        ({id, contentRevision, title, body, priority, pinned, startDate, endDate, updatedAt, ...(includeChime && chime ? {chime:true} : {})})
     )
   };
 }
@@ -27,7 +32,7 @@ export function announcementHandlers({
     return {
       announcementRevision: c.announcements?.revision ?? 0,
       displayRevision: c.revisions.displayRevision,
-      items,
+      items: items.map(publicAnnouncement),
       ...(page || archive.length ? {archiveTotal: archive.length} : {}),
       devices: [...devices.values()].filter(d => d.classId === c.classId && !d.revoked).map(d => ({
         deviceName: d.deviceName,
@@ -46,7 +51,8 @@ export function announcementHandlers({
     const {teacher} = session;
     const old = c.announcements;
     const items = old?.items ?? [];
-    const previous = action === "create" ? undefined : items.find(item => item.id === command.id);
+    const existing = action === "create" ? undefined : items.find(item => item.id === command.id);
+    const previous = existing && publicAnnouncement(existing);
     if (action !== "create" && !previous) missing();
     if (!homeroomRole(role)) {
       if (previous && (previous.authorId !== teacher.teacherId || previous.priority !== "normal")) forbidden();
@@ -61,7 +67,6 @@ export function announcementHandlers({
       return {c, item, board: {...old, items: items.filter(row => row.id !== item.id),
         archive: [item, ...(old.archive ?? [])]}};
     }
-    if (command.speak && priority !== "important") rule("SPEECH_REQUIRES_IMPORTANT");
     let next;
     if (action === "withdraw") next = {...previous, withdrawn: true};
     else if (action === "pin") next = {...previous, pinned};
@@ -73,10 +78,11 @@ export function announcementHandlers({
         id: id(), authorId: teacher.teacherId, authorName: teacher.name ?? teacher.username,
         createdAt: at, withdrawn: false
       };
-      next = {...initial, speak: priority === "important" && (command.speak ?? initial.speak ?? false), title: title.trim(), body: body.trim(), priority, pinned, startDate, endDate};
+      next = {...initial, chime: command.chime ?? initial.chime ?? false, title: title.trim(), body: body.trim(), priority, pinned, startDate, endDate};
     }
-    const changed = !previous || Boolean(previous.speak) !== Boolean(next.speak) || contentKeys.some(key => previous[key] !== next[key]);
-    if (!changed && previous.pinned === next.pinned && previous.withdrawn === next.withdrawn) return;
+    const changed = !previous || contentKeys.some(key => previous[key] !== next[key]);
+    // Toggling a chime is metadata, like pinning. Do not invalidate a receipt.
+    if (!changed && Boolean(previous.chime) === Boolean(next.chime) && previous.pinned === next.pinned && previous.withdrawn === next.withdrawn) return;
     const revision = (old?.revision ?? 0) + 1;
     const item = {...next, updatedAt: at, announcementRevision: revision,
       revision: (previous?.revision ?? 0) + 1,

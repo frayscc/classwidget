@@ -20,10 +20,10 @@ test("static Schedule shows all ten lessons and omits redundant header metadata"
  assert.doesNotMatch(h.text(),/第15周|单周|双周|周一|点击翻页|请增大组件|校准本周/);
  assert.equal(h.text().split("08:00").length-1,1,"current course time belongs only to the list");
  const manifest=JSON.parse(readFileSync(new URL("../vitrine.json",import.meta.url),"utf8"));
- assert.equal(manifest.widgets.every((w:any)=>w.interactive===(w.id==="attendance"||w.id==="duty")),true);
+ assert.equal(manifest.widgets.every((w:any)=>w.interactive===(w.id==="attendance"||w.id==="duty"||w.id==="shortcuts")),true);
  assert.deepEqual(h.errors,[]);
 });
-test("native settings expose accent across all six widgets and keep AI prompt separate", () => {
+test("native settings expose accent across all nine widgets and keep AI prompt separate", () => {
  const schedSchema=JSON.parse(readFileSync(new URL("../src/schedule/settings.json",import.meta.url),"utf8"));
  const schedFields=Object.assign({},...schedSchema.map((s:any)=>s.settings));
  assert.deepEqual(Object.keys(schedFields).sort(),["color","material","theme"]);
@@ -32,7 +32,7 @@ test("native settings expose accent across all six widgets and keep AI prompt se
  assert.match(dutyPrompt,/version.*1/);
  assert.match(dutyPrompt,/flexible/);
  assert.match(dutyPrompt,/黑板与讲台/);
- for(const path of ["../src/school-calendar/settings.json","../src/countdown/settings.json","../src/schedule/settings.json","../src/duty/settings.json","../src/attendance/settings.json","../src/announcement/settings.json"]) {
+ for(const path of ["../src/school-calendar/settings.json","../src/countdown/settings.json","../src/schedule/settings.json","../src/duty/settings.json","../src/attendance/settings.json","../src/announcement/settings.json","../src/shortcuts/settings.json","../src/flip-clock/settings.json","../src/weather/settings.json"]) {
   const groups=JSON.parse(readFileSync(new URL(path,import.meta.url),"utf8"));
   assert.equal(Object.assign({},...groups.map((s:any)=>s.settings)).color.label,"强调色");
  }

@@ -192,7 +192,7 @@ fn sync_loop(campus: &Campus) {
         if first || notify || now >= poll {
             let result = api.call(
                 "GET",
-                "/device/display?timetable=1&calendar=1&countdowns=1&announcements=1&attendance=1&speech=1&dutyLeaders=1",
+                "/device/display?timetable=1&calendar=1&countdowns=1&announcements=1&chime=1&attendance=1&dutyLeaders=1",
                 None,
             );
             poll = now + Duration::from_secs(if result.is_ok() { 60 } else { 5 });

@@ -59,7 +59,16 @@ const migrations=[
    CREATE INDEX operation_expiry ON operation_result(school_id,json_extract(data,'$.expires'));
    CREATE INDEX audit_school_at ON audit(school_id,at);
    CREATE INDEX notice_history_lookup ON announcement_history(school_id,class_id,json_extract(data,'$.noticeEvent.id'),seq);
-   CREATE INDEX outbox_pending ON outbox(school_id,seq) WHERE sent_at IS NULL;`
+   CREATE INDEX outbox_pending ON outbox(school_id,seq) WHERE sent_at IS NULL;`,
+  // Frozen v3 migration. Its checksum must match existing 0.8.0 databases.
+  // Legacy recordings remain untouched and are never served or loaded.
+  `CREATE TABLE tts_voice (
+     id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, transcript TEXT NOT NULL,
+     version TEXT NOT NULL, sha256 TEXT NOT NULL, audio BLOB NOT NULL, consent_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX tts_voice_owner ON tts_voice(owner);
+   CREATE TABLE tts_preference (owner TEXT PRIMARY KEY, voice_id TEXT NOT NULL) STRICT;
+   CREATE TABLE tts_device (binding TEXT PRIMARY KEY, owner TEXT NOT NULL, epoch INTEGER NOT NULL) STRICT;`
 ].map(sql=>({sql,hash:createHash("sha256").update(sql).digest("hex")}));
 
 export function prepareSchema(db:DatabaseSync,schoolId:string,memory:boolean,beforeUpgrade:()=>void) {

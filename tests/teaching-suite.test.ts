@@ -13,14 +13,14 @@ import { resolveScheduleSettings, sampleData } from "../src/schedule/defaults.ts
 
 const readBundle = (id: string) => readFileSync(new URL(`../dist/widgets/${id}/index.js`, import.meta.url), "utf8");
 
-test("unified manifest and packed .vitrine archive contain all 6 teaching widgets", () => {
+test("unified manifest and packed .vitrine archive contain all 9 classroom widgets", () => {
   const manifest = JSON.parse(readFileSync(new URL("../vitrine.json", import.meta.url), "utf8"));
   assert.equal(manifest.id, "dev.classwidget.teaching");
-  assert.equal(manifest.version, "0.7.1");
-  assert.equal(manifest.widgets.length, 6);
+  assert.equal(manifest.version, "0.10.0");
+  assert.equal(manifest.widgets.length, 9);
   assert.deepEqual(
     manifest.widgets.map((w: any) => w.id),
-    ["school-calendar", "countdown", "schedule", "duty", "attendance", "announcement"],
+    ["school-calendar", "countdown", "schedule", "duty", "attendance", "announcement", "flip-clock", "shortcuts", "weather"],
   );
   const expectedMax: Record<string, [number, number]> = {
     "school-calendar": [8, 6],
@@ -29,11 +29,14 @@ test("unified manifest and packed .vitrine archive contain all 6 teaching widget
     duty: [16, 14],
     attendance: [16, 14],
     announcement: [18, 14],
+    "flip-clock": [24, 10],
+    shortcuts: [16, 12],
+    weather: [10, 8],
   };
   const seenSettings = new Set<string>();
   const seenPreviews = new Set<string>();
   for (const w of manifest.widgets) {
-    assert.equal(w.interactive, w.id === "attendance" || w.id === "duty");
+    assert.equal(w.interactive, w.id === "attendance" || w.id === "duty" || w.id === "shortcuts");
     assert.deepEqual(w.size.max, expectedMax[w.id], `size.max for ${w.id}`);
     assert.ok(!seenSettings.has(w.settings), `duplicate settings path: ${w.settings}`);
     assert.ok(!seenPreviews.has(w.preview), `duplicate preview path: ${w.preview}`);
@@ -44,13 +47,14 @@ test("unified manifest and packed .vitrine archive contain all 6 teaching widget
     assert.ok(existsSync(new URL(`../${w.preview}`, import.meta.url)), w.preview);
   }
 
-  const archiveUrl = new URL("../teaching-0.7.1.vitrine", import.meta.url);
-  assert.ok(existsSync(archiveUrl), "teaching-0.7.1.vitrine should be packed");
+  const archiveUrl = new URL("../teaching-0.10.0.vitrine", import.meta.url);
+  assert.ok(existsSync(archiveUrl), "teaching-0.10.0.vitrine should be packed");
   const files = unzipSync(readFileSync(archiveUrl));
   const packedManifest = JSON.parse(Buffer.from(files["vitrine.json"]).toString("utf8"));
-  assert.equal(packedManifest.widgets.length, 6);
+  assert.equal(packedManifest.widgets.length, 9);
   assert.equal(packedManifest.version,manifest.version);
-  assert.match(Buffer.from(files["README.md"]).toString("utf8"), /轻量客户端/);
+  assert.equal(Buffer.from(files["README.md"]).toString("utf8"),
+    readFileSync(new URL("../docs/phase21/client-guide.txt", import.meta.url),"utf8"));
   for (const w of packedManifest.widgets) {
     assert.ok(files[w.entry], `missing packed entry ${w.entry}`);
     assert.ok(files[w.settings], `missing packed settings ${w.settings}`);

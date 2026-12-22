@@ -54,7 +54,7 @@ fn windows_build() -> Option<u32> {
     String::from_utf16_lossy(&buf[..n]).trim().parse().ok()
 }
 
-fn hwnd(window: &slint::Window) -> Option<HWND> {
+pub(crate) fn hwnd(window: &slint::Window) -> Option<HWND> {
     match window.window_handle().window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut _)),
         _ => None,

@@ -4,6 +4,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Result, fsutil};
 
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Wallpaper {
+    /// Zero follows Windows. 1–6 are static, 7–9 follow local sunrise and sunset.
+    pub style: u8,
+    /// Existing key now enables the shared city for daylight and weather.
+    pub weather: bool,
+    pub city: String,
+}
+impl Wallpaper {
+    pub fn valid(&self) -> bool {
+        self.style <= 9
+            && self.city.chars().count() <= 48
+            && self
+                .city
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | ',' | '-'))
+            && (!self.weather || self.city.trim().trim_end_matches('市').chars().count() >= 2)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -13,6 +34,7 @@ pub struct Config {
     pub language: Option<String>,
     /// Management UI only: 0 system, 1 light, 2 dark. Widget themes stay independent.
     pub management_theme: u8,
+    pub wallpaper: Wallpaper,
 }
 
 impl Default for Config {
@@ -24,6 +46,7 @@ impl Default for Config {
             // `"system"` (or no value) follows the Windows display language.
             language: Some("system".into()),
             management_theme: 0,
+            wallpaper: Wallpaper::default(),
         }
     }
 }
@@ -47,6 +70,22 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wallpaper_preserves_legacy_city_without_reenabling_effects() {
+        let mut p: Wallpaper =
+            serde_json::from_str(r#"{"style":3,"weather":true,"city":"杭州","motion":true}"#)
+                .unwrap();
+        assert_eq!(p.style, 3);
+        assert!(p.weather && p.city == "杭州");
+        assert!(serde_json::to_value(&p).unwrap().get("motion").is_none());
+        for style in 0..=9 {
+            p.style = style;
+            assert!(p.valid());
+        }
+        p.style = 10;
+        assert!(!p.valid());
+    }
 
     #[test]
     fn defaults_and_round_trip() {

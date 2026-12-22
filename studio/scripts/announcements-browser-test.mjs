@@ -120,6 +120,8 @@ try {
   await other.check();
   assert(await btn('重要提醒').isDisabled());
   assert(await field('置顶显示').isDisabled());
+  assert.equal(await field('播放提示音').isChecked(), false);
+  await field('播放提示音').check();
   const broadcast = '全班阅读分享';
   await setFields(broadcast, '请准备一本喜欢的书。\n分享时间为两分钟。');
   await field('长期有效').check();
@@ -152,6 +154,7 @@ try {
   await btn('查看 ' + broadcast).waitFor();
   assert.equal((await read()).items.filter((i) => i.title === broadcast).length, 1);
   assert.equal((await read('class-b')).items[0].endDate, '');
+  assert.equal((await read('class-b')).items[0].chime, true);
   await act(broadcast, '撤回');
   await click('确认撤回');
   await row(broadcast).getByText('已撤回').waitFor();
@@ -172,7 +175,9 @@ try {
   await click('重要提醒');
   assert(await other.isDisabled());
   await field('置顶显示').check();
-  await field('语音播报').check();
+  assert.equal(await field('语音播报').count(), 0);
+  assert.equal(await field('播放提示音').isChecked(), false);
+  await field('播放提示音').check();
   await field('开始日期').fill('2026-12-18');
   assert.equal(await field('截止日期').inputValue(), '2026-12-18');
   await setFields('ABC'.repeat(14), '中'.repeat(300));
@@ -188,7 +193,7 @@ try {
   await page.setViewportSize({ width: 1366, height: 768 });
   await review();
   await row('冬季跑操安排').getByText('待生效').waitFor();
-  assert.equal((await read()).items.find((i) => i.title === '冬季跑操安排').speak, true);
+  assert.equal((await read()).items.find((i) => i.title === '冬季跑操安排').speak, undefined);
   await shot('list-dark');
   await page.getByText('模拟教室操作').click();
   await click('模拟设备应用');
@@ -224,9 +229,11 @@ try {
   await click('新建通知');
   assert.equal(await btn('重要提醒').count(), 0);
   assert.equal(await field('置顶显示').count(), 0);
+  await field('播放提示音').check();
   await setFields('任课教师测试', '次日带数学练习册。');
   await review();
   await act('任课教师测试', '编辑');
+  assert.equal(await field('播放提示音').isChecked(), true);
   await header.fill('数学作业');
   await review(true);
   await act('数学作业', '撤回');

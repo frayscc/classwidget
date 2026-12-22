@@ -1,4 +1,4 @@
-import { usePage } from "../../shared/pages";
+import { PeriodList } from "./period-list";
 import { createMemo, For, Show } from "solid-js";
 import { mount, useResponsive, useSettings, type Style } from "@vitrine/sdk";
 import { ProgressRing } from "../../shared/progress-ring";
@@ -14,8 +14,6 @@ import {
   entryStatusLabel,
   layoutWideRankPills,
   resolveAttendanceView,
-  platformRows,
-  attendancePages,
   type AttendancePayload,
 } from "./model";
 
@@ -33,7 +31,9 @@ function Attendance() {
   const sideBySide = () => size().width >= 480 && size().height >= 200 && size().height < 320;
   const data = () => (s() as Record<string, unknown>)._teaching as AttendancePayload | undefined;
   const platform = () => data()?.platform === true;
-  const pad = () => cardPadding(compact() || (platform() && size().height < 200));
+  const isRankMode = () => s().registerMode === "leave_rank" || s().registerMode === "late_rank";
+  const dual = () => platform() && !isRankMode();
+  const pad = () => dual() && size().height < 150 ? tokens.space.group : cardPadding(compact() || (platform() && size().height < 200));
 
   const stateColor = () => {
     if (p().colorful) return "#FFFFFF";
@@ -80,7 +80,6 @@ function Attendance() {
     });
   });
 
-  const isRankMode = () => s().registerMode === "leave_rank" || s().registerMode === "late_rank";
   const rankKind = () => (s().registerMode === "late_rank" ? "late" : "leave");
   const rankTitle = () => platform() && data()?.offline && compact() ? (rankKind() === "late" ? "迟到离线" : "请假离线") : (rankKind() === "late" ? "迟到榜" : "请假榜") +
     (platform() && data()?.offline ? " · 离线" : "");
@@ -171,15 +170,6 @@ function Attendance() {
     const prefix = inner() >= 255 ? periodLabel() + " " + kind + "  " : "";
     return prefix + a.digits + " " + a.previewName;
   };
-  const dual = () => platform() && !isRankMode();
-  const halves = createMemo(() => platformRows(data() ?? {}, s().registerMode, s().showNames));
-  const title = () => s().registerMode === "late" ? "迟到" : s().registerMode === "leave" ? "请假" : "考勤";
-  const unit = () => innerW() < 132;
-  const pages = createMemo(() => attendancePages(dual() && !input() ? halves() : [], innerW(),
-    contentWidth(size().height, pad()), focused(), s().showProgress), undefined,
-    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  const page = usePage(pages);
-  const current = page.current;
   const headerCell = (part: number, color: string): Style => ({
     ...font(20, 1, 600), color, width: inner() * part, textAlign: "center", textOverflow: "ellipsis",
   });
@@ -224,7 +214,7 @@ function Attendance() {
           input() || (!dual() && large() && (isRankMode() || view().configured))
             ? "flex-start"
             : "center",
-        gap: input() ? 0 : dual() ? current().gap : attendanceGeometry.gap,
+        gap: input() || dual() ? 0 : attendanceGeometry.gap,
       }}
     >
       <Show
@@ -257,9 +247,11 @@ function Attendance() {
                   >
                     <Show when={compact()}>
                       <text style={label(tokens.type.caption, 600, stateColor())}>今日考勤</text>
-                      <text style={{ ...font(34, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor(), width: "100%", textOverflow: "clip" }}>
-                        {view().presentCount}/{view().expectedCount}
-                      </text>
+                      <Show when={s().showRatio}>
+                        <text style={{ ...font(34, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor(), width: "100%", textOverflow: "clip" }}>
+                          {view().presentCount}/{view().expectedCount}
+                        </text>
+                      </Show>
                       <Show when={s().showStatusText}>
                         <text style={label(tokens.type.caption, 600, stateColor())}>{view().statusText}</text>
                       </Show>
@@ -271,14 +263,16 @@ function Attendance() {
                           <Show when={s().showStatusText}>
                             <text style={label(22, 600, stateColor())}>{view().statusText}</text>
                           </Show>
-                          <view style={{ flexDirection: "row", alignItems: "baseline", gap: 4, width: "100%" }}>
-                            <text style={{ ...font(48, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor(), flexShrink: 0 }}>
-                              {view().presentCount}
-                            </text>
-                            <text style={{ ...font(22, 1, 600), color: p().secondary, flexShrink: 1, minWidth: 0, textOverflow: "ellipsis" }}>
-                              /{view().expectedCount}人
-                            </text>
-                          </view>
+                          <Show when={s().showRatio}>
+                            <view style={{ flexDirection: "row", alignItems: "baseline", gap: 4, width: "100%" }}>
+                              <text style={{ ...font(48, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor(), flexShrink: 0 }}>
+                                {view().presentCount}
+                              </text>
+                              <text style={{ ...font(22, 1, 600), color: p().secondary, flexShrink: 1, minWidth: 0, textOverflow: "ellipsis" }}>
+                                /{view().expectedCount}人
+                              </text>
+                            </view>
+                          </Show>
                           <text style={label(tokens.type.caption, 500, p().secondary)}>{view().summaryText}</text>
                         </view>
                         <Show when={ringVisible()}>
@@ -293,14 +287,16 @@ function Attendance() {
                           <Show when={s().showStatusText}>
                             <text style={label(22, 600, stateColor())}>{view().statusText}</text>
                           </Show>
-                          <view style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-                            <text style={{ ...font(52, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor() }}>
-                              {view().presentCount}
-                            </text>
-                            <text style={{ ...font(24, 1, 600), color: p().secondary }}>
-                              /{view().expectedCount}人
-                            </text>
-                          </view>
+                          <Show when={s().showRatio}>
+                            <view style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
+                              <text style={{ ...font(52, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor() }}>
+                                {view().presentCount}
+                              </text>
+                              <text style={{ ...font(24, 1, 600), color: p().secondary }}>
+                                /{view().expectedCount}人
+                              </text>
+                            </view>
+                          </Show>
                         </view>
                         <Show when={ringVisible()}>
                           <ProgressRing diameter={tokens.ringDiameter} progress={view().progress} label="" accent={stateColor()} track={p().track} text={p().text} />
@@ -324,14 +320,16 @@ function Attendance() {
                               <text style={label(22, 600, stateColor())}>
                                 {s().showStatusText ? `今日考勤 · ${view().statusText}` : "今日考勤"}
                               </text>
-                              <view style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-                                <text style={{ ...font(48, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor() }}>
-                                  {view().presentCount}
-                                </text>
-                                <text style={{ ...font(22, 1, 600), color: p().secondary }}>
-                                  / {view().expectedCount}人
-                                </text>
-                              </view>
+                              <Show when={s().showRatio}>
+                                <view style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
+                                  <text style={{ ...font(48, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor() }}>
+                                    {view().presentCount}
+                                  </text>
+                                  <text style={{ ...font(22, 1, 600), color: p().secondary }}>
+                                    / {view().expectedCount}人
+                                  </text>
+                                </view>
+                              </Show>
                             </view>
                             <Show when={ringVisible()}>
                               <ProgressRing diameter={tokens.ringDiameter} progress={view().progress} label="" accent={stateColor()} track={p().track} text={p().text} />
@@ -377,14 +375,16 @@ function Attendance() {
                           <text style={label(24, 600, stateColor())}>
                             {s().showStatusText ? `今日考勤 · ${view().statusText}` : "今日考勤"}
                           </text>
-                          <view style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-                            <text style={{ ...font(52, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor() }}>
-                              {view().presentCount}
-                            </text>
-                            <text style={{ ...font(24, 1, 600), color: p().secondary }}>
-                              / {view().expectedCount} 人
-                            </text>
-                          </view>
+                          <Show when={s().showRatio}>
+                            <view style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+                              <text style={{ ...font(52, 1, 600), lineHeight: tokens.displayLineHeight, color: stateColor() }}>
+                                {view().presentCount}
+                              </text>
+                              <text style={{ ...font(24, 1, 600), color: p().secondary }}>
+                                / {view().expectedCount} 人
+                              </text>
+                            </view>
+                          </Show>
                         </view>
                         <Show when={ringVisible()}>
                           <ProgressRing diameter={tokens.ringDiameter} progress={view().progress} label="" accent={stateColor()} track={p().track} text={p().text} />
@@ -556,53 +556,8 @@ function Attendance() {
             </Show>
           </Show>
           }>
-            <view style={{ flexDirection: "row", width: "100%", alignItems: "center", justifyContent: "space-between" }}>
-              <text style={{ ...font(current().size, 1, 600), color: p().accent }}>{title()}</text>
-              <Show when={page.indicator() && (!unit() || (!data()?.offline && !data()?.expired))}>
-                <text style={{ ...font(20, 1, 500), color: p().secondary, flexShrink: 1, minWidth: 0 }}>{page.indicator()}</text>
-              </Show>
-              <Show when={data()?.expired || data()?.offline || (!unit() && s().showStatusText && !!data()?.expectedCount)}>
-                <text style={{ ...font(20, 1, 500), color: data()?.offline ? p().warning : p().secondary }}>
-                  {data()?.expired ? "过期" : data()?.offline ? "离线" : "应到 " + data()?.expectedCount}
-                </text>
-              </Show>
-            </view>
-            <For each={current().halves}>
-              {(row) => (
-                <view style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: tokens.space.small }}>
-                  <view style={{ flexDirection: "column", flex: 1, minWidth: 0, gap: tokens.space.tight }}>
-                    <view style={{ width: "100%", flexDirection: "row", gap: tokens.space.small, alignItems: "center" }}>
-                      <text style={{ ...font(current().size, 1, 600), color: p().secondary }}>{unit() ? row.label[0] : row.label}</text>
-                      <text style={{ ...font(current().size, 1, 600), color: row.warning ? p().warning : p().accent }}>
-                        {unit() && row.value.includes("/") ? row.value.split("/")[0] + "人" : row.value}
-                      </text>
-                      <Show when={row.inline || (!unit() && s().showStatusText && row.detail && innerW() >= 218)}>
-                        <text style={{ ...font(20, 1, 500), color: row.inline.startsWith("迟到") && !p().colorful ? p().danger : row.inline.startsWith("请假") ? p().warning : row.inline ? p().text : p().secondary, flexShrink: 1, minWidth: 0, textOverflow: "ellipsis" }}>
-                          {row.inline || (innerW() >= 310 ? row.detail.replace("假", "请假").replace("迟", "迟到") : row.detail)}
-                        </text>
-                      </Show>
-                    </view>
-                    <For each={row.detailLines}>{line =>
-                      <view style={{ flexDirection: "row", gap: 8, width: "100%" }}>
-                        <Show when={line.label}>
-                          <text style={{ ...font(20, 1, 600), color: line.label === "迟到" && !p().colorful ? p().danger : p().warning }}>{line.label}</text>
-                        </Show>
-                        <text style={{ ...font(20, 1, 500), color: p().text }}>{line.names}</text>
-                      </view>
-                    }</For>
-                  </view>
-                  <Show when={current().ring && row.progress !== undefined}>
-                    <ProgressRing diameter={tokens.ringDiameter} progress={row.progress} label="" accent={p().accent} track={p().track} text={p().text} />
-                  </Show>
-                </view>
-              )}
-            </For>
-            <For each={current().extras}>{line =>
-              <>
-                <text style={label(20, 600, p().warning)}>{line.label}</text>
-                <text style={label(20, 500)}>{line.names}</text>
-              </>
-            }</For>
+            <PeriodList cardHeight={size().height} data={data()!} settings={s()} palette={p()}
+              width={innerW()} height={contentWidth(size().height, pad())} />
           </Show>
         }
       >

@@ -453,8 +453,8 @@ impl Banner {
         let first = p.label.is_empty();
         match p.update(campus, gpu, dc) {
             Ok(true) => {
-                if first && campus.mark_shown(&p.alert) {
-                    super::speech::enqueue(campus, p.alert.clone());
+                if first {
+                    campus.mark_shown(&p.alert);
                 }
             }
             Ok(false) => self.visible = None,

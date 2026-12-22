@@ -72,6 +72,9 @@ export type AttendanceView = {
 
 export const defaults = {
   registerMode: "summary",
+  showRatio: true,
+  periodLayout: "auto",
+  nameScroll: "auto",
   showProgress: true,
   showStatusText: true,
   showNames: true,

@@ -27,7 +27,9 @@ use crate::store::{self, Catalogue, PackState, StorePack};
 
 slint::include_modules!();
 
+mod accents;
 mod campus;
+mod shortcuts;
 mod thumbnails;
 // The old editors are retained for compatibility tests only.
 #[allow(dead_code)]
@@ -42,6 +44,7 @@ struct State {
     packages: Vec<InstalledPackage>,
     layout: Layout,
     layout_stamp: Option<SystemTime>,
+    layout_failed: bool,
     config: Config,
     /// Instance being edited on the settings page.
     editing: Option<String>,
@@ -146,6 +149,7 @@ impl State {
             packages: Vec::new(),
             layout: Layout::default(),
             layout_stamp: None,
+            layout_failed: false,
             config: Config::default(),
             editing: None,
             schema: None,
@@ -163,8 +167,11 @@ impl State {
 
     fn load() -> State {
         let (packages, originals) = scan_both();
-        let layout = Layout::load(&paths::layout_path()).unwrap_or_default();
+        let result = Layout::load(&paths::layout_path());
+        let layout_failed = result.is_err();
+        let layout = result.unwrap_or_default();
         State {
+            layout_failed,
             course: course::Draft::default(),
             teaching: Default::default(),
             teaching_drafts: teaching::TeachingDrafts::default(),
@@ -199,7 +206,11 @@ impl State {
     }
 
     fn reload_layout(&mut self) {
-        self.layout = Layout::load(&paths::layout_path()).unwrap_or_default();
+        let result = Layout::load(&paths::layout_path());
+        self.layout_failed = result.is_err();
+        if let Ok(layout) = result {
+            self.layout = layout;
+        }
         self.layout_stamp = layout_stamp();
     }
 
@@ -213,8 +224,13 @@ impl State {
             return Err("管理会话已失效".into());
         }
         self.reload_layout();
-        f(&mut self.layout);
-        crate::security::mutate(crate::security::Op::SaveLayout(self.layout.clone()))?;
+        if self.layout_failed {
+            return Err(LAYOUT_ERROR.into());
+        }
+        let mut next = self.layout.clone();
+        f(&mut next);
+        crate::security::mutate(crate::security::Op::SaveLayout(next.clone()))?;
+        self.layout = next;
         self.layout_stamp = layout_stamp();
         notify();
         Ok(())
@@ -370,6 +386,59 @@ fn size_choices(
 }
 
 /// The language selector: "Windows default", then each language in its own name.
+fn init_paper(ui: &PanelWindow, cfg: &Config) {
+    use crate::paper::landscape::*;
+    ui.set_paper_names(ModelRc::new(VecModel::from(NAMES.map(s).to_vec())));
+    let thumbs: Vec<_> = (0..NAMES.len())
+        .map(|i| {
+            let minutes = match i {
+                6 => 1020.,
+                8 => 420.,
+                _ => 720.,
+            };
+            let light = crate::paper::daylight::Day::local(minutes);
+            let bytes = render(i, light, 320, 180);
+            slint::Image::from_rgba8(
+                slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&bytes, 320, 180),
+            )
+        })
+        .collect();
+    ui.set_paper_images(ModelRc::new(VecModel::from(thumbs)));
+    // Twelve two-hour samples per scene. Use the same clock for every preview
+    // to compare landscapes before the user has chosen or resolved a city.
+    let times = (0..36)
+        .map(|n| {
+            let frame = crate::paper::daylight::Day::local(f64::from(n % 12) * 120.);
+            let rgba = render(6 + (n / 12) as usize, frame, 192, 108);
+            slint::Image::from_rgba8(
+                slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 192, 108),
+            )
+        })
+        .collect::<Vec<_>>();
+    ui.set_paper_hours(ModelRc::new(VecModel::from(times)));
+    let p = &cfg.wallpaper;
+    ui.set_paper_style(p.style.min(9) as i32);
+    ui.set_paper_city(s(p.city.as_str()));
+    ui.set_paper_weather(p.weather);
+    paper_status(ui, cfg);
+}
+fn paper_status(ui: &PanelWindow, cfg: &Config) {
+    let p = &cfg.wallpaper;
+    let mut info = if p.style == 0 || !p.valid() {
+        "当前沿用系统壁纸".to_owned()
+    } else {
+        let style = crate::paper::landscape::NAMES[p.style as usize - 1];
+        format!("当前使用 {style}")
+    };
+    if p.weather {
+        info.push_str(" · ");
+        info.push_str(&crate::paper::weather::status(&p.city));
+    } else if p.style > 6 {
+        info.push_str(" · 按本机时间估算日出日落");
+    }
+    ui.set_paper_current(s(info));
+}
+
 fn set_languages(ui: &PanelWindow, config: &Config) {
     let mut names = vec![s(t("language.system"))];
     names.extend(i18n::LANGUAGES.iter().map(|(_, name)| s(*name)));
@@ -1034,6 +1103,7 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
                 let mut row = setting_row(key, def, &value, &title, enabled);
                 if let Some(i) = &editing {
                     date_setting(&mut row, &i.package);
+                    accents::decorate(&mut row, def, i, &st.values);
                 }
                 rows.push(row);
                 shown.push(key.clone());
@@ -1048,6 +1118,18 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
 fn settings_sync_banner(inst: &Instance) -> (&'static str, &'static str) {
     if !teaching_widget(&inst.package, &inst.widget) {
         return ("", "");
+    }
+    if inst.widget == "shortcuts" {
+        return ("锁定后也能单击打开。修改快捷方式需要解锁。", "");
+    }
+    if inst.widget == "weather" {
+        return (
+            "城市在「桌面壁纸 › 所在城市」设置。数据来自 Open-Meteo / GeoNames · CC BY 4.0",
+            "",
+        );
+    }
+    if inst.widget == "flip-clock" {
+        return ("时间跟随本机系统时钟。", "");
     }
     let note = match inst.widget.as_str() {
         "countdown" => "日期、天数和进度环由 Studio 管理。",
@@ -1069,6 +1151,10 @@ fn reset_instance_settings(i: &mut Instance) {
 
 fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
     st.reload_layout();
+    if st.layout_failed {
+        ui.set_status(s(LAYOUT_ERROR));
+        return;
+    }
     let Some(inst) = st.layout.instance(id).cloned() else {
         return;
     };
@@ -1093,6 +1179,7 @@ fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
     st.editing = Some(id.to_string());
     st.schema = schema;
     st.values = values;
+    shortcuts::sync(ui, &inst);
     ui.set_settings_countdown(crate::data_core::is_countdown(&inst.package, &inst.widget));
     ui.set_countdown_key(s(""));
     ui.set_countdown_cards(ModelRc::default());
@@ -1207,7 +1294,11 @@ fn error_text(schema: &SettingsSchema, key: &str, message: String) -> String {
     })
 }
 
+const LAYOUT_ERROR: &str = "布局读取失败。请从托盘退出，运行布局修复工具。";
 fn refresh(ui: &PanelWindow, st: &mut State) {
+    if st.layout_failed {
+        ui.set_status(s(LAYOUT_ERROR));
+    }
     ui.set_instances(ModelRc::new(VecModel::from(instance_rows(st))));
     rebuild_gallery(ui, st);
     ui.set_packages(ModelRc::new(VecModel::from(package_rows(st))));
@@ -1879,6 +1970,7 @@ fn navigate(ui: &PanelWindow, st: &mut State, page: Option<&str>, instance: Opti
         Some("widgets") => ui.set_page(0),
         Some("gallery" | "add") => ui.set_page(1),
         Some("packages") => ui.set_page(2),
+        Some("wallpaper") => ui.set_page(18),
         Some("general") => ui.set_page(3),
         Some("about") => ui.set_page(8),
         Some("store") => {
@@ -1948,6 +2040,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         let st = &mut st.borrow_mut();
         set_languages(&ui, &st.config);
         ui.set_version(s(crate::brand::VERSION));
+        init_paper(&ui, &st.config);
         ui.set_theme(i32::from(st.config.management_theme.min(2)));
         ui.set_autostart(shellapi::autostart_enabled());
         ui.set_slow_on_battery(st.config.pause_on_battery_saver);
@@ -1998,6 +2091,27 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         }};
     }
 
+    ui.on_save_paper(with!(|ui, st, index: i32| {
+        let mut config = st.config.clone();
+        let p = &mut config.wallpaper;
+        p.style = index.clamp(0, 9) as u8;
+        p.city = ui.get_paper_city().trim().to_string();
+        p.weather = ui.get_paper_weather();
+        if !p.valid() {
+            ui.set_status(s("请输入城市名，例如杭州。"));
+            return;
+        }
+        match crate::security::mutate(crate::security::Op::SaveConfig(config.clone())) {
+            Ok(_) => {
+                st.config = config;
+                ui.set_paper_style(st.config.wallpaper.style as i32);
+                paper_status(&ui, &st.config);
+                ui.set_status(s("壁纸设置已保存"));
+                notify();
+            }
+            Err(e) => ui.set_status(s(e)),
+        }
+    }));
     ui.on_campus_link(with!(|ui, st, guard: SharedString, id: SharedString| {
         campus::link(&ui, st, guard.as_str(), id.as_str());
     }));
@@ -2007,6 +2121,18 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     ui.on_open_settings(with!(|ui, st, id: SharedString| {
         open_settings(&ui, st, &id)
     }));
+    ui.on_change_shortcut(with!(
+        |ui, st, action: SharedString, index: i32, name: SharedString, glyph: SharedString| {
+            shortcuts::change(
+                &ui,
+                st,
+                action.as_str(),
+                index,
+                name.as_str(),
+                glyph.as_str(),
+            );
+        }
+    ));
     ui.on_open_settings_target(with!(|ui, st| {
         campus::open(&ui, st);
     }));
@@ -2304,6 +2430,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         with!(@poll |poll_ui, st| {
+            if poll_ui.get_page()==18 && st.config.wallpaper.weather { paper_status(&poll_ui,&st.config); }
             campus::poll(&poll_ui,st);
             thumbnails::poll(&poll_ui, st, false);
             if layout_stamp() != st.layout_stamp {
@@ -2377,6 +2504,7 @@ mod tests {
                 ..Default::default()
             },
             layout_stamp: None,
+            layout_failed: false,
             config: Config::default(),
             editing: None,
             schema: None,

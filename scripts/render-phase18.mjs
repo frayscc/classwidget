@@ -56,6 +56,11 @@ for(const theme of ["light","dark"]){
   for(const [w,h] of [[8,4],[4,3],[4,2],[2,2]]) show("attendance",w,h,{_teaching:attendance});
   show("attendance",8,4,{_teaching:{...attendance,morning:half(10,5),afternoon:half(7,4)}},"attendance-busy");
   show("attendance",4,2,{_teaching:attendance,registerMode:"leave"},"attendance-leave");
+  show("attendance",8,4,{_teaching:attendance,periodLayout:"rows"},"attendance-rows");
+  show("attendance",8,4,{_teaching:attendance,periodLayout:"columns"},"attendance-columns");
+  show("attendance",8,4,{_teaching:{...attendance,morning:half(17,8)},periodLayout:"rows",nameScroll:"horizontal"},"attendance-horizontal");
+  show("attendance",8,4,{_teaching:{...attendance,morning:half(17,8)},periodLayout:"columns",nameScroll:"vertical",material:"tinted"},"attendance-vertical");
+  show("attendance",6,4,{_teaching:{...attendance,morning:half(1,1),afternoon:{marked:false}},material:"colorful"},"attendance-pending");
   show("attendance",8,4,{_teaching:attendance,showNames:false},"attendance-hidden");
   show("attendance",8,4,{_teaching:{...attendance,expired:true,offline:true}},"attendance-stale");
   for(const [w,h] of [[4,13],[4,2],[4,3],[2,2],[8,4]]) show("announcement",w,h,{_teaching:notices});

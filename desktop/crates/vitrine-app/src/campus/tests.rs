@@ -719,7 +719,7 @@ fn attendance_first_render_failure_never_reactivates_local_records() {
 }
 
 #[test]
-fn speech_requires_explicit_opt_in_and_first_banner_of_current_revision() {
+fn legacy_notification_still_shows_banner_once() {
     let root = std::env::temp_dir().join(operation_id());
     std::fs::create_dir(&root).unwrap();
     let campus = Campus::new(root.clone());
@@ -733,20 +733,12 @@ fn speech_requires_explicit_opt_in_and_first_banner_of_current_revision() {
     let mut item = announcement("spoken", b.today());
     item["speak"] = json!(true);
     raw["announcements"] = json!({"announcementRevision":1,"items":[item]});
-    let mut bad = raw.clone();
-    bad["announcements"]["items"][0]["priority"] = json!("normal");
-    assert!(!serde_json::from_value::<Display>(bad).unwrap().validate(&b));
     campus.fetched(&b, Ok(raw.clone()));
     let candidate = campus.presentation().candidate.unwrap();
     campus.render_result(&candidate, true);
     let alert = campus.pending_alerts(true).pop().unwrap();
     assert!(campus.mark_shown(&alert));
     assert!(!campus.mark_shown(&alert));
-    assert!(campus.speech_current(&alert));
-    raw["announcements"] = json!({"announcementRevision":2,"items":[]});
-    raw["displayRevision"] = json!(11);
-    campus.fetched(&b, Ok(raw));
-    assert!(!campus.speech_current(&alert));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -781,7 +773,7 @@ fn duty_badges_resolve_same_names_by_id_and_reject_confirmed_edits() {
 }
 
 #[test]
-fn speech_opt_in_enriches_a_legacy_cache_but_never_replaces_text_at_the_same_revision() {
+fn legacy_notice_flag_is_inert_but_text_cannot_change_at_same_revision() {
     let b = binding();
     let mut raw = snapshot(&b, b.today(), 6);
     raw["announcements"] =
@@ -790,8 +782,86 @@ fn speech_opt_in_enriches_a_legacy_cache_but_never_replaces_text_at_the_same_rev
     raw["announcements"]["items"][0]["speak"] = json!(true);
     let new: Display = serde_json::from_value(raw.clone()).unwrap();
     assert!(!new.stale_announcements(&old));
-    assert!(old.stale_announcements(&new));
+    assert!(!old.stale_announcements(&new));
+    assert!(
+        serde_json::to_value(&new).unwrap()["announcements"]["items"][0]
+            .get("speak")
+            .is_none()
+    );
     raw["announcements"]["items"][0]["body"] = json!("消息已变更");
     let tampered: Display = serde_json::from_value(raw).unwrap();
     assert!(tampered.stale_announcements(&old));
+}
+
+#[test]
+fn chimes_follow_only_new_live_content_after_successful_display() {
+    let root = std::env::temp_dir().join(operation_id());
+    std::fs::create_dir(&root).unwrap();
+    let campus = Campus::new(root.clone());
+    let b = binding();
+    {
+        let mut s = campus.state();
+        s.stored.binding = Some(b.clone());
+        s.stored.server = "https://classwidget.example".into();
+    }
+    let push = |rev: u64, priority: &str, content: u64, on: bool, expected: bool| {
+        let mut raw = snapshot(&b, b.today(), rev);
+        let mut n = announcement(priority, b.today());
+        n["priority"] = json!(priority);
+        n["contentRevision"] = json!(content);
+        n["chime"] = json!(on);
+        raw["announcements"] = json!({"announcementRevision":rev,"items":[n]});
+        campus.fetched(&b, Ok(raw));
+        let d = campus.presentation().candidate.expect("valid feed");
+        assert_eq!(campus.state().chime_candidate, expected);
+        campus.render_result(&d, true);
+        assert!(!campus.state().chime_candidate);
+        assert_eq!(
+            campus
+                .state()
+                .stored
+                .cache
+                .as_ref()
+                .unwrap()
+                .display_revision,
+            rev
+        );
+    };
+    push(1, "important", 1, true, false);
+    push(2, "normal", 1, true, true);
+    push(3, "normal", 1, false, false);
+    push(4, "normal", 1, true, false);
+    push(5, "important", 2, true, true);
+    campus.reconnected(&b.scope);
+    push(6, "normal", 2, true, false);
+    push(7, "important", 3, false, false);
+    push(8, "normal", 3, true, true);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn first_publication_after_empty_class_baseline_chimes() {
+    let root = std::env::temp_dir().join(operation_id());
+    std::fs::create_dir(&root).unwrap();
+    let campus = Campus::new(root.clone());
+    let b = binding();
+    {
+        let mut s = campus.state();
+        s.stored.binding = Some(b.clone());
+        s.stored.server = "https://classwidget.example".into();
+    }
+    campus.fetched(&b, Ok(snapshot(&b, b.today(), 1)));
+    let baseline = campus.presentation().candidate.unwrap();
+    campus.render_result(&baseline, true);
+    let mut raw = snapshot(&b, b.today(), 2);
+    let mut n = announcement("first", b.today());
+    n["chime"] = json!(true);
+    n["priority"] = json!("normal");
+    raw["announcements"] = json!({"announcementRevision":1,"items":[n]});
+    campus.fetched(&b, Ok(raw));
+    assert!(campus.state().chime_candidate);
+    let candidate = campus.presentation().candidate.unwrap();
+    campus.render_result(&candidate, true);
+    assert!(!campus.state().chime_candidate);
+    std::fs::remove_dir_all(root).unwrap();
 }

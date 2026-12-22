@@ -418,6 +418,26 @@ fn image_size(wic: &IWICImagingFactory, image: &WallpaperImage) -> Option<(u32, 
     }
 }
 
+/// Upload the same immutable pixels used by the glass backdrop cache.
+pub fn paper_bitmap(
+    dc: &ID2D1DeviceContext,
+    wic: &IWICImagingFactory,
+    pixels: Arc<Pixels>,
+) -> Result<ID2D1Bitmap1> {
+    let size = (pixels.w, pixels.h);
+    if size.0 == 0
+        || size.1 == 0
+        || size.0 > 4096
+        || size.1 > 4096
+        || pixels.rgba.len() != size.0 as usize * size.1 as usize * 4
+    {
+        return Err(windows::Win32::Foundation::E_INVALIDARG.into());
+    }
+    Ok(load_image(dc, wic, &WallpaperImage::Pixels(pixels), size)?
+        .unwrap()
+        .0)
+}
+
 fn load_image(
     dc: &ID2D1DeviceContext,
     wic: &IWICImagingFactory,

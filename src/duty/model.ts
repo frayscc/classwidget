@@ -301,7 +301,7 @@ export function memberGrid(view: DutyView, roles: boolean, badges: boolean, widt
     let count = 0;
     for (const person of people) {
       const badge = badges && person.count !== undefined ? String(person.count) : "";
-      const badgeWidth = badge ? textWidth(badge, 20) + (inset === 2 && width < 300 ? 3 : inset === 2 ? 6 : 10) : 0;
+      const badgeWidth = badge ? textWidth(badge, tokens.type.dutyBadge) + (inset === 2 && width < 300 ? 3 : inset === 2 ? 6 : 10) : 0;
       const chip = () => {
         const heading = person.area && last !== person.area ? person.area : "";
         const natural = 2 * inset + textWidth(person.name, size)

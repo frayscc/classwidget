@@ -1,6 +1,6 @@
 # ClassWidget 项目入口
 
-教师在 Studio 管理任职班级，可与教室端共同登记[上午和下午考勤](phase14/README.md)，教室电脑接收[班级通知](phase13/README.md)、[校历与倒计时](phase12/README.md)、[班级课表](phase11/README.md)和值日排班，学生在桌面组件查看今日安排。[轻量客户端 0.7.1](phase18/README.md)保留旧文件并移除迁移入口，教学内容由 Studio 统一发布。当前开发线为 `codex/phase18-classroom-ux`，参见 [单容器试运行](phase17/README.md)，验收状态见 [STATUS](STATUS.md)。不要从旧桌面分支构建平台。
+教师在 Studio 管理任职班级，可与教室端共同登记[上午和下午考勤](phase14/README.md)，教室电脑接收[班级通知](phase13/README.md)、[校历与倒计时](phase12/README.md)、[班级课表](phase11/README.md)和值日排班，学生在桌面组件查看今日安排。[轻量客户端 0.7.1](phase18/README.md)保留旧文件并移除迁移入口，教学内容由 Studio 统一发布。当前桌面开发线为 [0.10.0 教室外观与天气](phase21/README.md)（`codex/phase21-classroom-visuals`），参见 [单容器试运行](phase17/README.md)，验收状态见 [STATUS](STATUS.md)。不要从旧桌面分支构建平台。
 
 | 需要解决的问题 | 入口 |
 |---|---|

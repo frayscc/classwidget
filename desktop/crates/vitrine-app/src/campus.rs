@@ -3,6 +3,7 @@
 mod actions;
 mod announcements;
 pub mod attendance;
+mod chime;
 use announcements::Alert;
 pub use announcements::AnnouncementView;
 pub mod banner;
@@ -12,8 +13,8 @@ pub use dates::DateView;
 pub(crate) mod badge;
 mod migration;
 mod protocol;
-mod speech;
 mod storage;
+pub(crate) use storage::dpapi;
 mod sync;
 mod timetable;
 pub use timetable::TimetableView;
@@ -111,6 +112,8 @@ struct State {
     roster: Option<attendance::PreviewRoster>,
     online: bool,
     realtime: bool,
+    chime_candidate: bool,
+    silent_refresh: bool,
     ticket: Option<actions::Ticket>,
     preview: Option<migration::Preview>,
     staged: Option<migration::Staged>,
@@ -175,6 +178,8 @@ impl Campus {
             roster: None,
             online: false,
             realtime: false,
+            chime_candidate: false,
+            silent_refresh: true,
             ticket: None,
             preview: None,
             staged: None,
@@ -247,6 +252,8 @@ impl Campus {
     fn reconnected(&self, scope: &Scope) {
         let mut s = self.state();
         if s.current(scope) {
+            s.silent_refresh = true;
+            s.chime_candidate = false;
             s.realtime = true;
             s.refresh = true;
             s.roster = None;
@@ -411,6 +418,12 @@ impl Campus {
                 return;
             }
         }
+        // A reconnect snapshot is a new baseline, not a new alert.
+        let continuous = s.online && !s.silent_refresh;
+        s.silent_refresh = false;
+        if !continuous {
+            s.chime_candidate = false;
+        }
         s.online = true;
         s.status.clear();
         let same = s.stored.cache.as_ref() == Some(&display);
@@ -418,6 +431,16 @@ impl Campus {
             && (!same || s.receipt_ack != Some(display.display_revision) && s.receipt.is_none())
             && s.candidate.as_deref() != Some(&display)
         {
+            s.chime_candidate = continuous
+                && s.stored.cache.as_ref().is_some_and(|old| {
+                    display.announcements.as_ref().is_some_and(|next| {
+                        next.new_chime(
+                            old.announcements.as_deref(),
+                            &today.to_string(),
+                            &old.from.to_string(),
+                        )
+                    })
+                });
             s.candidate = Some(Arc::new(display));
             if let Some(roster) = &s.roster {
                 let epoch = roster.epoch;
@@ -450,15 +473,9 @@ impl Campus {
                     Some("离线缓存".into())
                 } else if day.state != DayState::Scheduled {
                     Some(day.title().into())
-                } else if day.service.is_some() {
-                    Some(
-                        if day.service_confirmed {
-                            "组长已履职"
-                        } else {
-                            "原组已履职"
-                        }
-                        .into(),
-                    )
+                } else if day.service.is_some() && !day.service_confirmed {
+                    // An earlier team did the work. Keep this exception visible.
+                    Some("原组已履职".into())
                 } else {
                     None
                 };
@@ -569,6 +586,9 @@ impl Campus {
                 s.stored.activated = was_active;
                 failure = Some("CACHE_WRITE_FAILED");
             }
+        }
+        if std::mem::take(&mut s.chime_candidate) && failure.is_none() && s.online {
+            chime::play();
         }
         s.set_receipt(display.display_revision, failure);
         if failure.is_some() {

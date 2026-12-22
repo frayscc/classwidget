@@ -13,9 +13,11 @@ mod grid;
 mod headless;
 mod i18n;
 mod instance;
+mod layout_recovery;
 mod logger;
 mod net;
 mod panel;
+mod paper;
 mod peek;
 mod power;
 mod prompt;
@@ -27,12 +29,13 @@ mod security;
 mod security_ui;
 mod sheet;
 mod shellapi;
+mod shortcuts;
 mod store;
 
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.7.1
+    "ClassWidget 0.10.1
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -44,7 +47,7 @@ USAGE:
   classwidget render <package> <widget> [--cells WxH | --size WxH] [--scale S]
                  [--settings JSON] [--wait MS] [--network] [--backdrop IMAGE]
                  --out <file.png>
-  classwidget --version"
+  classwidget --repair-layout         inspect and recover a damaged layout while the host is closed\n  classwidget --version"
 }
 
 /// Attaches to the parent console so CLI subcommands can print (the exe is a GUI app).
@@ -264,11 +267,25 @@ fn main() {
     let config = vitrine_widgets::config::Config::load(&vitrine_widgets::paths::config_path())
         .unwrap_or_default();
     i18n::init(config.language.as_deref());
+    if args.first().is_some_and(|a| a == "--repair-layout")
+        || (args.is_empty()
+            && std::env::current_exe()
+                .ok()
+                .and_then(|p| {
+                    p.file_stem()?
+                        .to_str()
+                        .map(|s| s.starts_with("ClassWidget-Repair"))
+                })
+                .unwrap_or(false))
+    {
+        layout_recovery::run();
+        return;
+    }
     match parse_args(&args) {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.7.1 (Vitrine engine {})",
+                "ClassWidget 0.10.1 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -345,7 +362,7 @@ fn main() {
                 return;
             }
             log::info!(
-                "ClassWidget 0.7.1 (engine {}) starting",
+                "ClassWidget 0.10.1 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {

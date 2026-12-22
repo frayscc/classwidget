@@ -16,7 +16,7 @@ const extraPrompts = [
 
 const files = unzipSync(readFileSync(archivePath));
 // Ship classroom instructions, independent of the repository's historical README.
-files["README.md"] = readFileSync("docs/phase18/client-guide.txt");
+files["README.md"] = readFileSync("docs/phase21/client-guide.txt");
 for (const [src, dest] of extraPrompts) {
   if (!existsSync(src)) continue;
   const promptBytes = readFileSync(src);

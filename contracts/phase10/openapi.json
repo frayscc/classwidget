@@ -2584,7 +2584,7 @@
           {"name":"timetable","in":"query","required":false,"description":"Include the published timetable when available.","schema":{"type":"integer","const":1}},
           {"name":"calendar","in":"query","required":false,"description":"Include teaching term ranges independently of timetable publication.","schema":{"type":"integer","const":1}},
           {"in":"query","name":"attendance","required":false,"schema":{"type":"integer","const":1}},
-          {"name":"speech","in":"query","required":false,"schema":{"type":"integer","const":1}},
+          {"name":"chime","in":"query","description":"Include requested notification chimes in the device projection.","required":false,"schema":{"type":"integer","const":1}},
           {"name":"announcements","in":"query","required":false,"description":"Opt in to versioned classroom notices.","schema":{"type":"integer","const":1}},
           {"name":"countdowns","in":"query","required":false,"description":"Include enabled countdowns in display order when published, including empty lists.","schema":{"type":"integer","const":1}}
         ],
@@ -4103,7 +4103,8 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "speak": {"type":"boolean"},
+          "chime": {"type":"boolean"},
+          "speak": {"type":"boolean","const":false,"deprecated":true},
           "operationId": {"$ref":"#/components/schemas/Id"},
           "action": {"type":"string","enum":["create","update","withdraw","pin","archive"]},
           "id": {"$ref":"#/components/schemas/Id"},
@@ -4120,8 +4121,8 @@
         "allOf": [
           {"if":{"properties":{"action":{"const":"create"}}},"then":{"required":["title","body","priority","pinned","startDate","endDate"],"properties":{"id":false,"revision":false}}},
           {"if":{"properties":{"action":{"const":"update"}}},"then":{"required":["title","body","priority","pinned","startDate","endDate","id","revision"],"properties":{"additionalClassIds":false}}},
-          {"if":{"properties":{"action":{"enum":["withdraw","archive"]}}},"then":{"required":["id","revision"],"properties":{"speak":false,"title":false,"body":false,"priority":false,"pinned":false,"startDate":false,"endDate":false,"additionalClassIds":false}}},
-          {"if":{"properties":{"action":{"const":"pin"}}},"then":{"required":["id","revision","pinned"],"properties":{"speak":false,"title":false,"body":false,"priority":false,"startDate":false,"endDate":false,"additionalClassIds":false}}}
+          {"if":{"properties":{"action":{"enum":["withdraw","archive"]}}},"then":{"required":["id","revision"],"properties":{"speak":false,"chime":false,"title":false,"body":false,"priority":false,"pinned":false,"startDate":false,"endDate":false,"additionalClassIds":false}}},
+          {"if":{"properties":{"action":{"const":"pin"}}},"then":{"required":["id","revision","pinned"],"properties":{"speak":false,"chime":false,"title":false,"body":false,"priority":false,"startDate":false,"endDate":false,"additionalClassIds":false}}}
         ]
       },
       "AnnouncementConfirm": {
@@ -4160,7 +4161,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "speak": {"type":"boolean"},
+          "chime": {"type":"boolean"},
           "archived": {"type":"boolean"},
           "id": {"$ref":"#/components/schemas/Id"},
           "contentRevision": {"$ref":"#/components/schemas/Revision"},
@@ -4196,7 +4197,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "speak": {"type":"boolean"},
+          "chime": {"type":"boolean"},
           "id": {"$ref":"#/components/schemas/Id"},
           "contentRevision": {"$ref":"#/components/schemas/Revision"},
           "title": {"type":"string","minLength":1,"maxLength":40,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$"},

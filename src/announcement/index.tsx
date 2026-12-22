@@ -28,11 +28,15 @@ function Announcement() {
   });
   const page = usePage(pages);
   const header = () => width() < 165 ? "公告" : s().pinnedOnly ? "置顶公告" : "班级公告";
+  const emptyTitle = () => s().pinnedOnly ? "暂无置顶公告" : "暂无公告";
+  const emptySize = () => Math.max(tokens.type.caption, Math.min(tall() ? tokens.type.date : tokens.type.status,
+    Math.floor((width() - tokens.space.tight) / emptyTitle().length)));
   return <view style={{ ...surface(p(), size().width, size().height), padding: pad(), gap: gap(),
     flexDirection: "column", justifyContent: items().length ? "flex-start" : "center" }}>
     <Show when={items().length} fallback={
-      <text style={{ ...font(20, 1, 600), color: p().secondary, whiteSpace: "normal" }}>
-        {s().pinnedOnly ? "暂无置顶公告" : "暂无公告"}
+      <text style={{ ...font(emptySize(), 1, tokens.weight.semibold), color: p().secondary,
+        width: "100%", textAlign: "center", whiteSpace: "normal" }}>
+        {emptyTitle()}
       </text>
     }>
       <Show when={!tiny()}>
@@ -45,7 +49,7 @@ function Announcement() {
       </Show>
       <view style={{ width: "100%", flexDirection: "column" }}>
         <For each={page.current()}>{line =>
-          <text style={{ ...font(line.size, 1, line.kind === "title" ? 600 : 500), color: line.kind === "meta" ? p().secondary :
+          <text style={{ ...font(line.size, 1, line.kind === "meta" ? tokens.weight.medium : tokens.weight.semibold), color: line.kind === "meta" ? p().secondary :
             line.kind === "title" && line.highlight ? p().accent : p().text, width: "100%", marginTop: line.before,
             height: Math.ceil(line.size * tokens.lineHeight), flexShrink: 0 }}>{line.text}</text>
         }</For>

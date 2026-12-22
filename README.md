@@ -1,6 +1,6 @@
 # ClassWidget
 
-当前为 [Phase 18 课堂显示和现场操作](docs/phase18/README.md)。教学内容在 Studio 维护，电脑负责配对、布局、展示和联网登记。先看[项目入口](docs/PROJECT.md)、[验证状态](docs/STATUS.md)和[本地复现](docs/DEVELOPMENT.md)。以下 0.6.0 及更早章节保留桌面版本历史。
+桌面开发版为 [0.10.0 教室外观与天气](docs/phase21/README.md)，沿用 [0.9.0 通知提示音与校内服务](docs/phase20/README.md)。教学内容在 Studio 维护，电脑负责配对、布局、展示和联网登记。先看[项目入口](docs/PROJECT.md)、[验证状态](docs/STATUS.md)和[本地复现](docs/DEVELOPMENT.md)。以下 0.6.0 及更早章节保留桌面版本历史。
 
 ClassWidget — A Desktop Widget Platform for Teachers。
 

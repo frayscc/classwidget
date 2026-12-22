@@ -1342,17 +1342,45 @@ test("attendance co-homeroom authority is rechecked on replay and both device ra
   await call("GET",attendancePath+"/history",200,undefined,other);
 });
 
-test("speech is opt-in and withdrawn notices can be archived without republishing", async t=>{
+test("chime opt-in for normal and important posts, compatibility and receipt stability", async t=>{
+  const {call,login,pair}=await mock(t);
+  const lead=await login("homeroom"),teacher=await login("crossClass");
+  const {identity}=await pair(lead);
+  const post=async (data,user=lead)=>(await call("POST",NOTICES,200,data,user)).json;
+  const screen=async (suffix="&chime=1")=>(await call("GET",ALERTS+suffix,200,undefined,identity)).json.announcements.items;
+  await post(sendNotice(),teacher);
+  assert.equal((await screen())[0].chime,undefined);
+  const normal=await post(sendNotice({chime:true}),teacher);
+  assert.equal((await screen())[0].chime,true);
+  assert.equal((await screen(""))[0].chime,undefined);
+  assert.equal((await screen("&speech=1"))[0].chime,undefined);
+  await call("GET",ALERTS+"&chime=2",422,undefined,identity);
+  await call("POST",NOTICES,422,sendNotice({chime:"true"}),teacher);
+  await call("POST",NOTICES,422,op({action:"pin",id:normal.items[0].id,revision:1,pinned:true,chime:true}),lead);
+  const important=await post(sendNotice({priority:"important",chime:true}));
+  const [item]=important.items;
+  assert.equal((await screen())[0].chime,true);
+  const receipt=(await call("POST",CONFIRM,200,op({id:item.id,contentRevision:item.contentRevision}),identity)).json;
+  const muted=await post(changeNotice(item,{priority:"important",chime:false}));
+  assert.equal(muted.items[0].contentRevision,item.contentRevision);
+  assert.equal(muted.items[0].revision,item.revision+1);
+  assert.deepEqual(muted.devices[0].confirmations,[receipt]);
+  assert.equal((await screen())[0].chime,undefined);
+});
+
+test("legacy clients cannot opt into speech and withdrawn notices can be archived without republishing", async t=>{
   const {call,login,pair}=await mock(t);
   const lead=await login("homeroom"),teacher=await login("crossClass");
   const {identity}=await pair(lead);
   const post=async(data,status=200,user=lead)=>(await call("POST",NOTICES,status,data,user)).json;
   await post(sendNotice({speak:true}),422);
-  const created=await post(sendNotice({priority:"important",speak:true}));
+  await post(sendNotice({priority:"important",speak:true}),422);
+  const created=await post(sendNotice({priority:"important",speak:false}));
+  assert.equal(created.items[0].speak,undefined);
   const item=created.items[0];
   const screen=async suffix=>(await call("GET",ALERTS+suffix,200,undefined,identity)).json.announcements.items;
   assert.equal((await screen(""))[0].speak,undefined);
-  assert.equal((await screen("&speech=1"))[0].speak,true);
+  assert.equal((await screen("&speech=1"))[0].speak,undefined);
   const change=(action,revision)=>op({action,id:item.id,revision});
   await post(change("archive",1),409);
   const removed=await post(change("withdraw",1));

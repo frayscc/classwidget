@@ -8,7 +8,8 @@ import {unzipSync} from 'fflate';
 const root = resolve(import.meta.dirname, '..');
 const {version, id, widgets} = JSON.parse(readFileSync(join(root, 'vitrine.json'), 'utf8'));
 const dist = join(root, 'desktop', 'dist');
-const name = 'ClassWidget-' + version;
+const desktopVersion = readFileSync(join(root,'desktop','crates','vitrine-app','src','brand.rs'),'utf8').match(/pub const VERSION: &str = "([^"]+)"/)[1];
+const name = 'ClassWidget-' + desktopVersion;
 const stage = join(dist, name);
 const pack = 'teaching-' + version + '.vitrine';
 const files = [
@@ -44,9 +45,12 @@ assert.equal(manifest.version,version);
 assert.equal(manifest.id,id);
 assert.deepEqual(manifest.widgets.map(w=>w.id).sort(),widgets.map(w=>w.id).sort());
 for (const widget of manifest.widgets) assert(bundle[widget.entry]?.length, widget.id);
-const guide = readFileSync(join(root,'docs','phase18','client-guide.txt'));
+const guide = readFileSync(join(root,'docs','phase21','client-guide.txt'));
 compare(bundle['README.md'],guide,'Embedded guide');
-compare(readFileSync(join(stage,'README-使用说明.txt')),guide,'Portable guide');
+const portableGuide = readFileSync(join(stage,'README-使用说明.txt'),'utf8').replace(/^\uFEFF/,'');
+assert(portableGuide.startsWith('ClassWidget '+desktopVersion+' '));
+assert(portableGuide.endsWith(guide.toString('utf8').split('首次使用').at(-1)));
+assert(portableGuide.includes('layout.json.before-0.10.1.bak'));
 for (const [path, data] of [[name+'/ClassWidget.exe',exe], [zipName,archive],
   [setupName,readFileSync(join(dist,setupName))], [name+'/packs/'+pack,teaching]]) {
   console.log(digest(data)+'  '+path);

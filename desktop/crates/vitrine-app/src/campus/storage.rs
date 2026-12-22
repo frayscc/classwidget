@@ -34,7 +34,7 @@ pub struct Stored {
     pub pending_operation: Option<String>,
 }
 
-fn dpapi(input: &[u8], protect: bool) -> Result<Zeroizing<Vec<u8>>, String> {
+pub(crate) fn dpapi(input: &[u8], protect: bool) -> Result<Zeroizing<Vec<u8>>, String> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: input.len() as u32,
         pbData: input.as_ptr().cast_mut(),

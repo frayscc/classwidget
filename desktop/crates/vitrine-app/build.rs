@@ -1,5 +1,5 @@
 fn main() {
-    let pack = "../../../teaching-0.7.1.vitrine";
+    let pack = "../../../teaching-0.10.0.vitrine";
     if !std::path::Path::new(pack).is_file() {
         let status = std::process::Command::new("node")
             .current_dir("../../..")
@@ -15,7 +15,11 @@ fn main() {
     println!("cargo:rerun-if-changed=schedule-model.mjs");
     println!("cargo:rerun-if-changed=../../../src/schedule");
     let status = std::process::Command::new("node")
-        .args(["schedule-model.mjs", &std::env::var("OUT_DIR").unwrap()])
+        .args([
+            "schedule-model.mjs",
+            &std::env::var("OUT_DIR").unwrap(),
+            pack,
+        ])
         .status()
         .expect("Node is required to bundle the schedule rules");
     assert!(

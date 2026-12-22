@@ -1,5 +1,8 @@
 ﻿#requires -Version 7.2
-param([string]$Image='cw-local:phase18', [switch]$UpgradeFrom17)
+param([string]$Image='cw-local:phase20', [switch]$UpgradeFrom17, [switch]$UpgradeFrom18, [switch]$UpgradeFrom19)
+if(([int]$UpgradeFrom17.IsPresent + [int]$UpgradeFrom18.IsPresent + [int]$UpgradeFrom19.IsPresent) -gt 1){throw 'Choose one upgrade source'}
+$upgrade=$UpgradeFrom17 -or $UpgradeFrom18 -or $UpgradeFrom19
+$previous=if($UpgradeFrom19){'frayscc/classwidget:0.8.0'}elseif($UpgradeFrom18){'frayscc/classwidget:pilot-18.1'}else{'frayscc/classwidget:pilot-17.1'}
 $ErrorActionPreference='Stop'
 $env:DOCKER_CONTEXT='desktop-linux'
 if ((docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}') -ne 'npipe:////./pipe/dockerDesktopLinuxEngine') {throw 'Local Docker Desktop required'}
@@ -10,7 +13,7 @@ $ws=(Resolve-Path "$PSScriptRoot/../server/node_modules/ws").Path
 $tests=Get-Content "$PSScriptRoot/test-npm-pilot.ps1" -Raw
 $http=$tests.Substring($tests.IndexOf('import assert'),$tests.IndexOf("'@",$tests.IndexOf('import assert'))-$tests.IndexOf('import assert'))
 $auth=$tests.Substring($tests.IndexOf('import WebSocket'),$tests.IndexOf("'@",$tests.IndexOf('import WebSocket'))-$tests.IndexOf('import WebSocket'))
-$yaml=(Get-Content "$PSScriptRoot/single/docker-compose.yml" -Raw).Replace('frayscc/classwidget:pilot-18.1',$Image)
+$yaml=(Get-Content "$PSScriptRoot/single/docker-compose.yml" -Raw).Replace('frayscc/classwidget:0.9.0',$Image)
 [IO.File]::WriteAllText("$root/docker-compose.yml",$yaml)
 $pw=[guid]::NewGuid().ToString('N')
 $init=[guid]::NewGuid().ToString('N')
@@ -45,8 +48,8 @@ try {
  if($c.name -ne $project -or $c.volumes -or $c.services.classwidget.ports -or $c.services.classwidget.image -ne $Image){throw 'unexpected compose project'}
  foreach($second in 'false','true'){
   if($second -eq 'true'){$env:CW_SETUP_TOKEN=''}
-  if($UpgradeFrom17){
-   $expectedImage=if($second -eq 'false'){'frayscc/classwidget:pilot-17.1'}else{$Image}
+  if($upgrade){
+   $expectedImage=if($second -eq 'false'){$previous}else{$Image}
    [IO.File]::WriteAllText("$root/docker-compose.yml",$yaml.Replace($Image,$expectedImage))
    $target=docker compose config --format json | ConvertFrom-Json
    if($target.name -ne $project -or $target.services.classwidget.image -ne $expectedImage){throw 'unexpected upgrade target'}
@@ -58,7 +61,13 @@ try {
   if(($mounts|Where-Object Destination -eq '/app/data').Type -ne 'bind'){throw 'not a bind'}
   docker exec $id sh -ec 'test ! -e node_modules/pg && test ! -e dist/cli.js && test ! -e dist/main.js.map'
   Assert-Success 'runtime'
-  ("const password='$pw',token='$init',second=$second;"+[Environment]::NewLine+$http+[Environment]::NewLine+$probe+[Environment]::NewLine+$auth) | docker exec -i $proxy node --input-type=module -
+  $extension=''
+  if(!$upgrade -or $second -eq 'true'){
+   docker exec $id sh -ec 'test ! -e dist/tts.js && test ! -e /app/factory/tts && test ! -e /app/import-distill.sh && ! command -v ffmpeg'
+   Assert-Success 'retired assets'
+   $extension='await request("/api/v1/tts",404,{Cookie});await request("/api/v1/device/tts",404,{Cookie});'
+  }
+  ("const password='$pw',token='$init',second=$second;"+[Environment]::NewLine+$http+[Environment]::NewLine+$probe+[Environment]::NewLine+$auth+[Environment]::NewLine+$extension) | docker exec -i $proxy node --input-type=module -
   Assert-Success login
   ($http + [Environment]::NewLine + 'await request("/",403);await request("/api/v1/installation",403);') | docker run --rm --pull never -i --network $net node:24-bookworm-slim node --input-type=module -
   Assert-Success 'non-proxy access'

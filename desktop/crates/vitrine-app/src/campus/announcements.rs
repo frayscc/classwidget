@@ -25,12 +25,24 @@ struct Notice {
     body: String,
     pinned: bool,
     #[serde(default)]
-    speak: bool,
+    chime: bool,
+    // Discard the obsolete boolean from 0.7.1/0.8.0 caches.
+    #[serde(
+        default,
+        rename = "speak",
+        skip_serializing,
+        deserialize_with = "ignore_legacy_flag"
+    )]
+    _legacy: (),
     priority: AnnouncementPriority,
     start_date: String,
     end_date: String,
     updated_at: DateTime<Utc>,
     content_revision: u64,
+}
+
+fn ignore_legacy_flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<(), D::Error> {
+    bool::deserialize(d).map(|_| ())
 }
 
 impl Notice {
@@ -43,7 +55,6 @@ impl Notice {
         valid_id(&self.id)
             && (1..=MAX_REV).contains(&self.content_revision)
             && self.priority != AnnouncementPriority::Urgent
-            && (!self.speak || self.priority == AnnouncementPriority::Important)
             && !self.title.trim().is_empty()
             && self.title.chars().count() <= 40
             && !self
@@ -79,20 +90,17 @@ impl Notice {
 }
 
 impl Announcements {
-    // A 0.7.0 cache predates speech opt-in. Upgrading a client may reveal
-    // the flag without a new revision, but cannot change any visible field.
-    fn enriches_cache(&self, old: &Self) -> bool {
-        self.items.len() == old.items.len()
-            && self.items.iter().zip(&old.items).all(|(new, prior)| {
-                new == prior
-                    || (new.speak
-                        && !prior.speak
-                        && new
-                            == &Notice {
-                                speak: true,
-                                ..prior.clone()
-                            })
-            })
+    // Compare applied content, not delivery flags, pins or acknowledgment state.
+    pub(super) fn new_chime(&self, old: Option<&Self>, date: &str, previous_date: &str) -> bool {
+        self.items.iter().any(|n| {
+            n.chime
+                && n.active(date)
+                && !old.into_iter().flat_map(|a| &a.items).any(|p| {
+                    p.id == n.id
+                        && p.content_revision == n.content_revision
+                        && p.active(previous_date)
+                })
+        })
     }
 
     pub fn valid(&self) -> bool {
@@ -108,8 +116,7 @@ impl Display {
         prior.announcements.as_ref().is_some_and(|old| {
             self.announcements.as_ref().is_none_or(|new| {
                 new.announcement_revision < old.announcement_revision
-                    || new.announcement_revision == old.announcement_revision
-                        && !new.enriches_cache(old)
+                    || new.announcement_revision == old.announcement_revision && new != old
                     || new.announcement_revision > old.announcement_revision
                         && (self.display_revision <= prior.display_revision
                             || new.items.iter().any(|n| {
@@ -120,8 +127,7 @@ impl Display {
                                                 || n.body != p.body
                                                 || n.start_date != p.start_date
                                                 || n.end_date != p.end_date
-                                                || n.priority != p.priority
-                                                || (p.speak && !n.speak))
+                                                || n.priority != p.priority)
                                 })
                             }))
             })
@@ -201,7 +207,6 @@ pub struct Alert {
     scope: Scope,
     id: String,
     revision: u64,
-    pub speak: bool,
     pub title: String,
     pub body: String,
 }
@@ -252,7 +257,6 @@ impl Campus {
                     scope: scope.clone(),
                     id: n.id.clone(),
                     revision: n.content_revision,
-                    speak: n.speak,
                     title: n.title.clone(),
                     body: n.body.clone(),
                 });
@@ -283,29 +287,7 @@ impl Campus {
             s.status = "重要通知已提醒，重启后可能再次提醒".into();
             return false;
         }
-        alert.speak
-    }
-
-    // Acknowledgment and banner dismissal are separate from audio playback.
-    pub(super) fn speech_current(&self, alert: &Alert) -> bool {
-        let s = self.state();
-        let contains = |feed: &Announcements, date: &str| {
-            feed.items.iter().any(|n| {
-                n.id == alert.id
-                    && n.content_revision == alert.revision
-                    && n.speak
-                    && n.active(date)
-                    && n.title == alert.title
-                    && n.body == alert.body
-            })
-        };
-        s.active_alerts().is_some_and(|(scope, feed, day)| {
-            *scope == alert.scope
-                && contains(feed, &day)
-                && s.candidate
-                    .as_ref()
-                    .is_none_or(|d| d.announcements.as_ref().is_some_and(|a| contains(a, &day)))
-        })
+        true
     }
 
     // Public classroom acknowledgment is intentionally separate from the

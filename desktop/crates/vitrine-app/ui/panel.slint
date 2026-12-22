@@ -18,6 +18,7 @@ export global ManagementTokens {
 }
 
 
+export struct ShortcutRow { label: string, path: string, kind: string, can-mark: bool, glyph: string }
 export struct CourseCell { odd: string, even: string, split: bool }
 export struct CourseRow { number: string, start: string, end: string, cells: [CourseCell] }
 
@@ -331,6 +332,8 @@ export struct CountdownCard {
     label: string, guard: string, selection: int,
 }
 
+export struct AccentPaint { name: string, base: color, ink: color, disc: color }
+
 export struct SettingRow {
     key: string,
     section: string,
@@ -346,10 +349,12 @@ export struct SettingRow {
     date-number: int,
     today-number: int,
     options: [string],
+    swatches: [AccentPaint],
     selected: int,
     enabled: bool,
     error: string,
 }
+
 
 component Glyph inherits Text {
     font-family: "Segoe MDL2 Assets";
@@ -1192,6 +1197,115 @@ component SectionTitle inherits Text {
     font-weight: 600;
 }
 
+component AccentButton inherits FocusScope {
+    in property <AccentPaint> paint;
+    in property <bool> available;
+    callback open();
+    accessible-role: button;
+    accessible-label: "强调色 · " + paint.name;
+    accessible-action-default => { if root.available { root.open(); } }
+    key-pressed(e) => {
+        if (root.available && (e.text == Key.Return || e.text == " ")) { root.open(); return accept; }
+        return reject;
+    }
+    Rectangle {
+        background: hit.has-hover ? Palette.foreground.with-alpha(0.06) : Palette.alternate-background;
+        border-width: root.has-focus ? 2px : 1px;
+        border-color: root.has-focus ? ManagementTokens.blue : Palette.border;
+        border-radius: ManagementTokens.radius;
+        HorizontalLayout {
+            padding-left: 10px; padding-right: 12px; spacing: 10px;
+            Rectangle {
+                width: 22px;
+                Rectangle {
+                    width: 22px; height: 22px; border-radius: 11px;
+                    background: root.paint.disc; border-width: 1px; border-color: Palette.border;
+                }
+            }
+            Text { text: root.paint.name; vertical-alignment: center; horizontal-stretch: 1; }
+            Glyph { text: "\u{E70D}"; font-size: 12px; vertical-alignment: center; }
+        }
+        hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.focus(); root.open(); } }
+    }
+}
+
+component AccentChooser inherits FocusScope {
+    in property <SettingRow> choices;
+    in property <string> title;
+    callback cancel();
+    callback pick(int);
+    private property <int> cursor: choices.selected;
+    private property <AccentPaint> current: choices.swatches[cursor];
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) { root.cancel(); return accept; }
+        if (e.text == Key.Return || e.text == " ") { root.pick(root.cursor); return accept; }
+        if (e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.UpArrow || e.text == Key.DownArrow) {
+            root.cursor = mod(root.cursor + 36 + (e.text == Key.LeftArrow ? -1 : e.text == Key.RightArrow ? 1 : e.text == Key.UpArrow ? -9 : 9), 36);
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        background: #00000052;
+        TouchArea { clicked => { root.cancel(); } }
+        Rectangle {
+            width: 454px; height: 316px;
+            border-radius: 18px; border-color: Palette.border; border-width: 1px;
+            background: Palette.alternate-background;
+            drop-shadow-blur: 28px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000024;
+            TouchArea {}
+            VerticalLayout {
+                padding: 20px; spacing: 10px;
+                HorizontalLayout {
+                    height: 30px; spacing: 12px;
+                    Text { text: "选择强调色"; font-size: 18px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: root.current.name; vertical-alignment: center; color: Palette.foreground.with-alpha(0.8); }
+                    Rectangle {
+                        width: 106px; border-width: 1px; border-color: Palette.border;
+                        border-radius: ManagementTokens.radius; background: root.current.base;
+                        Text { text: root.title; color: root.current.ink; font-size: 15px; font-weight: 600;
+                            overflow: elide; vertical-alignment: center; horizontal-alignment: center; }
+                    }
+                }
+                Rectangle {
+                    height: 184px; width: 414px;
+                    for tone[i] in root.choices.swatches: cell := Rectangle {
+                        x: mod(i,9) * 46px; y: floor(i/9) * 46px;
+                        width: 46px; height: 46px;
+                        accessible-role: button; accessible-label: tone.name;
+                        accessible-action-default => { root.pick(i); }
+                        Rectangle {
+                            width: 42px; height: 42px; border-radius: 21px;
+                            border-width: 2px;
+                            border-color: i == root.cursor ? Palette.foreground : transparent;
+                            Rectangle {
+                                width: 34px; height: 34px; border-radius: 17px;
+                                background: tone.disc; border-width: 1px; border-color: Palette.border;
+                                if i == root.choices.selected: Glyph {
+                                    text: "\u{E73E}"; font-size: 16px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                    color: tone.disc == tone.base ? tone.ink : tone.base;
+                                }
+                            }
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => { if self.has-hover { root.cursor = i; } }
+                            clicked => { root.pick(i); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height: 32px;
+                    Caption { text: "每列一个色系，第二行是经典色"; vertical-alignment: center; horizontal-stretch: 1; }
+                    Button { text: "取消"; clicked => { root.cancel(); } }
+                }
+            }
+        }
+    }
+}
+
 export component PanelWindow inherits Window {
     title: "ClassWidget · 桌面管理";
     icon: @image-url("../../../assets/classwidget/classwidget-64.png");
@@ -1337,6 +1451,12 @@ export component PanelWindow inherits Window {
     in property <bool> campus-calendar;
     in-out property <bool> campus-expanded;
     in property <bool> campus-online;
+    in property <bool> settings-shortcuts;
+    in-out property <bool> shortcut-web-form;
+    in property <[ShortcutRow]> shortcut-items;
+    in property <string> shortcut-error;
+    in property <string> shortcut-revision;
+    callback change-shortcut(string, int, string, string);
     in property <bool> settings-countdown;
     in property <string> countdown-help;
     in-out property <string> campus-offer;
@@ -1519,6 +1639,14 @@ export component PanelWindow inherits Window {
     in property <string> announcement-message;
 
     callback navigated();
+    in property <[image]> paper-images;
+    in property <[image]> paper-hours;
+    in property <[string]> paper-names;
+    in-out property <int> paper-style: 0;
+    in-out property <string> paper-city;
+    in-out property <bool> paper-weather;
+    in property <string> paper-current;
+    callback save-paper(int);
     callback set-theme(int);
     callback security-change();
     callback security-lock();
@@ -1591,7 +1719,9 @@ export component PanelWindow inherits Window {
 
     // Persisted management preference: 0 system, 1 light, 2 dark.
     in property <int> theme;
-    changed page => { root.navigated(); }
+    in-out property <bool> accent-open;
+    in-out property <SettingRow> accent-row;
+    changed page => { root.accent-open = false; root.navigated(); }
     changed theme => {
         Palette.color-scheme = root.theme == 1 ? ColorScheme.light : root.theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
@@ -1685,6 +1815,12 @@ export component PanelWindow inherits Window {
                                 selected: root.page == 0 || root.page == 1 || root.page == 2 || (root.page >= 4 && root.page <= 7);
                                 badge: root.store-updates;
                                 clicked => { root.page = 0; }
+                            }
+                            NavItem {
+                                glyph: "\u{E91B}";
+                                label: "桌面壁纸";
+                                selected: root.page == 18;
+                                clicked => { root.page = 18; }
                             }
                             NavItem {
                                 glyph: "\u{E713}";
@@ -3489,6 +3625,106 @@ export component PanelWindow inherits Window {
                 }
 
                 Page {
+                    active: root.page == 18;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        PageTitle { text: "桌面壁纸"; vertical-alignment: center; }
+                        Rectangle { }
+                        Button { text: "沿用系统壁纸"; clicked => { root.save-paper(0); } }
+                        Button { text: "保存设置"; primary: true; clicked => { root.save-paper(root.paper-style); } }
+                    }
+                    Caption { text: root.paper-current; }
+                    Card {
+                        height: 82px;
+                        VerticalLayout {
+                            padding: 12px; spacing: 6px;
+                            HorizontalLayout {
+                                height: 32px; spacing: 12px;
+                                Text { text: "所在城市"; font-weight: 600; vertical-alignment: center; }
+                                Switch { checked <=> root.paper-weather; }
+                                if root.paper-weather: LineEdit { width: 155px; placeholder-text: "城市，如杭州"; text <=> root.paper-city; }
+                                Rectangle {}
+                                Caption { text: "昼夜壁纸与天气组件共用"; vertical-alignment: center; }
+                            }
+                            Caption { text: root.paper-weather ? "Open-Meteo 按城市名查询坐标 · 地名数据 GeoNames · CC BY 4.0" : "未设置城市时，昼夜壁纸按本机时间 06:00 日出、18:00 日落。"; }
+                        }
+                    }
+                    for row in [2,0,1]: VerticalLayout {
+                        spacing: 6px;
+                        SectionTitle { text: row == 2 ? "昼夜 · 跟随日出日落" : row == 0 ? "山水" : "渐变"; height: 24px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            for col in [0,1,2]: FocusScope {
+                                horizontal-stretch: 1;
+                                preferred-width: 150px;
+                                height: min(152px, (root.width - 310px) * 0.18 + 32px);
+                                property <int> slot: row * 3 + col;
+                                property <bool> chosen: root.paper-style == self.slot + 1;
+                                accessible-role: button;
+                                accessible-label: root.paper-names[self.slot];
+                                key-pressed(event) => {
+                                    if event.text == Key.Return || event.text == " " { root.paper-style = self.slot + 1; return accept; }
+                                    reject
+                                }
+                                tile := Rectangle {
+                                    border-radius: ManagementTokens.radius;
+                                    border-width: parent.chosen || parent.has-focus ? 2px : 1px;
+                                    border-color: parent.chosen || parent.has-focus ? ManagementTokens.blue : Palette.border.with-alpha(0.42);
+                                    background: parent.chosen ? ManagementTokens.blue.with-alpha(0.09) : Palette.control-background;
+                                    property <int> slot: parent.slot;
+                                    property <bool> selected: parent.chosen;
+                                    Rectangle {
+                                        x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 36px;
+                                        border-radius: 5px; clip: true;
+                                        Image {
+                                            width: parent.width; height: parent.height;
+                                            source: root.paper-images[tile.slot]; image-fit: cover;
+                                        }
+                                    }
+                                    Text {
+                                        x: 10px; y: parent.height - 30px; height: 26px;
+                                        text: root.paper-names[tile.slot]; vertical-alignment: center;
+                                        font-weight: tile.selected ? 600 : 400;
+                                    }
+                                    if tile.selected: Glyph {
+                                        x: parent.width - 28px; y: parent.height - 30px; height: 26px;
+                                        text: "\u{E73E}"; color: ManagementTokens.blue;
+                                    }
+                                    TouchArea { mouse-cursor: pointer; clicked => {root.paper-style = tile.slot + 1;} }
+                                }
+                            }
+                        }
+                        if row == 2 && root.paper-style >= 7 && root.paper-style <= 9: VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                height: 26px;
+                                Text { text: root.paper-names[root.paper-style - 1] + " · 一日光影"; font-weight: 600; vertical-alignment: center; }
+                                Rectangle {}
+                                Caption { text: "示例每两小时一帧，桌面按分钟渐变"; vertical-alignment: center; }
+                            }
+                            for band in 2: HorizontalLayout {
+                                spacing: 6px;
+                                for col in 6: VerticalLayout {
+                                    horizontal-stretch: 1; spacing: 2px;
+                                    property <int> tick: band * 6 + col;
+                                    Rectangle {
+                                        height: min(74px, (root.width - 310px) * 0.085);
+                                        preferred-width: 56px;
+                                        clip: true; border-radius: 6px;
+                                        Image { width: parent.width; height: parent.height;
+                                            source: root.paper-hours[(root.paper-style - 7) * 12 + band * 6 + col]; image-fit: cover; }
+                                    }
+                                    Caption {
+                                        height: 20px; horizontal-alignment: center;
+                                        text: (parent.tick < 5 ? "0" : "") + (parent.tick * 2) + ":00";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Page {
                     active: root.page == 3;
                     HorizontalLayout {
                         PageTitle { text: @tr("General settings"); }
@@ -3643,6 +3879,73 @@ export component PanelWindow inherits Window {
                         opacity: root.settings-preview-busy ? 0.6 : 1;
                         animate opacity { duration: 180ms; }
                     }
+                    if root.settings-shortcuts: Card {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                SectionTitle { text: "快捷方式"; horizontal-stretch: 1; vertical-alignment: center; }
+                                Button { text: "添加文件夹"; enabled: root.shortcut-items.length < 12; clicked => { root.change-shortcut("folder", 0, "", ""); } }
+                                Button { text: "添加程序"; enabled: root.shortcut-items.length < 12; clicked => { root.change-shortcut("app", 0, "", ""); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button { text: "此电脑"; enabled: root.shortcut-items.length < 12; clicked => { root.change-shortcut("computer", 0, "", ""); } }
+                                Button { text: "回收站"; enabled: root.shortcut-items.length < 12; clicked => { root.change-shortcut("recycle", 0, "", ""); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button { text: "添加网页"; enabled: root.shortcut-items.length < 12 && !root.shortcut-web-form; clicked => { root.shortcut-web-form = true; } }
+                            }
+                            if root.shortcut-web-form: VerticalLayout {
+                                spacing: 8px;
+                                address-proxy := LineEdit {
+                                    placeholder-text: "HTTPS 网址";
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    web-name := LineEdit { placeholder-text: "名称（选填）"; horizontal-stretch: 1; min-width: 80px; }
+                                    Button { text: "取消"; clicked => { root.shortcut-web-form = false; } }
+                                    Button {
+                                        text: "添加";
+                                        enabled: address-proxy.text != "";
+                                        primary: true;
+                                        clicked => { root.change-shortcut("web", 0, address-proxy.text, web-name.text); }
+                                    }
+                                }
+                            }
+                            if root.shortcut-error != "": Caption { text: root.shortcut-error; color: ManagementTokens.red; }
+                            if root.shortcut-items.length == 0: Caption { text: "锁定后也可单击打开，请仅添加适合公开访问的内容。"; }
+                            if root.shortcut-items.length > 0: Caption { text: "文件夹和网页可填 1–4 字，留空恢复默认图标。"; }
+                            for item[idx] in root.shortcut-items: VerticalLayout {
+                                spacing: 4px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Caption { text: item.kind; min-width: 40px; vertical-alignment: center; }
+                                    title-field := LineEdit {
+                                        text: item.label;
+                                        horizontal-stretch: 1;
+                                        min-width: 52px;
+                                        accepted(t) => { root.change-shortcut("edit", idx, t, glyph-field.text); }
+                                    }
+                                    glyph-field := LineEdit {
+                                        visible: item.can-mark;
+                                        width: item.can-mark ? 88px : 0px;
+                                        text: item.glyph;
+                                        placeholder-text: "文字图标";
+                                        accepted(t) => { root.change-shortcut("edit", idx, title-field.text, t); }
+                                    }
+                                    Button {
+                                        text: "保存";
+                                        enabled: title-field.text != item.label || glyph-field.text != item.glyph;
+                                        clicked => { root.change-shortcut("edit", idx, title-field.text, glyph-field.text); }
+                                    }
+                                    Button { text: "上移"; enabled: idx > 0; clicked => { root.change-shortcut("up", idx, "", ""); } }
+                                    Button { text: "移除"; clicked => { root.change-shortcut("remove", idx, "", ""); } }
+                                }
+                                Caption { text: item.path; overflow: elide; wrap: no-wrap; min-width: 0px; }
+                            }
+                        }
+                    }
                     if root.settings-countdown: Card {
                         VerticalLayout {
                             padding: 16px; spacing: 8px;
@@ -3731,6 +4034,14 @@ export component PanelWindow inherits Window {
                                         text: row.text-value;
                                         input-type: row.kind == 4 ? InputType.decimal : InputType.text;
                                         edited(t) => { root.set-text(row.key, t); }
+                                    }
+                                }
+                                if row.kind == 6: VerticalLayout {
+                                    alignment: center;
+                                    AccentButton {
+                                        width: 168px; height: 34px;
+                                        paint: row.swatches[row.selected]; available: row.enabled;
+                                        open => { root.accent-row = row; root.accent-open = true; }
                                     }
                                 }
                                 if row.kind == 3: VerticalLayout {
@@ -4185,6 +4496,16 @@ export component PanelWindow inherits Window {
                         }
                     }
                 }
+            }
+        }
+        if root.page == 4 && root.accent-open: AccentChooser {
+            width: 100%; height: 100%;
+            choices: root.accent-row; title: root.settings-title;
+            cancel => { root.accent-open = false; keys.focus(); }
+            pick(i) => {
+                root.accent-open = false;
+                keys.focus();
+                root.set-choice("color",i);
             }
         }
         if !root.history-only && root.duty-day-dialog != "": Rectangle {

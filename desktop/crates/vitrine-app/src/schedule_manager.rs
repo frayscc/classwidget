@@ -436,6 +436,11 @@ mod tests {
         layout.instances.clear();
         layout.save(&path).unwrap();
         assert!(c.prepare(&dir).is_err());
+        assert_eq!(
+            Layout::load(&path.with_extension("json.bak")).unwrap(),
+            saved
+        );
+        std::fs::remove_file(path.with_extension("json.bak")).unwrap();
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }

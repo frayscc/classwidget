@@ -12,6 +12,8 @@ test("duty packs all six visible members at preview and snapped dimensions, with
  for(const width of [568,560,559.92,277,280]) {
    await h.event("resize",{width,height:135});
    assert.doesNotMatch(h.text(), /\+/);
+   assert.equal(h.styles().filter(s => s.fontSize === 15).length, 6);
+   assert.equal(h.styles().filter(s => s.height === 19 && s.alignSelf === "center").length, 6);
    assert.deepEqual(h.targets(), people.map(p => p.id));
    for(const m of people) assert.ok(h.text().includes(m.name + m.count));
  }

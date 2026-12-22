@@ -5,7 +5,7 @@ import {openapi, routes, validateEvent, validator} from "./validation.mjs";
 import {addDays, assign, leader, findTerm, sourceDay, calendarIssue, planIssue} from "./rules.mjs";
 import {projectTimetable, validateTimetable, validateTimetableVersion} from "./timetable-model.mjs";
 import {attendanceDisplay, attendanceHandlers, attendanceLeave} from "./attendance.mjs";
-import {announcementDisplay, announcementHandlers} from "./announcements.mjs";
+import {announcementDisplay, announcementHandlers, publicAnnouncement} from "./announcements.mjs";
 import {validateCountdown} from "./countdown-model.mjs";
 import {createImportHandlers} from "./mock-import.mjs";
 
@@ -1015,7 +1015,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
         generation:binding.generation,displayRevision:c.revisions.displayRevision,timeZone:binding.timeZone,
         from,to,validUntil:midnight(addDays(to,1)),days:displayDays(c,query.dutyLeaders===1),
         ...query.attendance===1 && c.attendanceEnabledOn ? {attendance:attendanceDisplay(c,from)} : {},
-        ...query.announcements===1 && c.announcements ? {announcements:announcementDisplay(c.announcements, query.speech === 1)} : {},
+        ...query.announcements===1 && c.announcements ? {announcements:announcementDisplay(c.announcements, query.chime === 1)} : {},
         ...query.calendar===1 ? {calendar:{
           calendarRevision:c.revisions.calendarRevision,terms:termRanges()
         }} : {},
@@ -1118,6 +1118,9 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
   function operationEntry(key) {
     const entry=operations.get(key);
     if (entry?.expires<=now()) {operations.delete(key); return undefined;}
+    // Both operation lookup and idempotent replay may read an older notice result.
+    if (entry?.capability==="announce" && Array.isArray(entry.result?.items))
+      return {...entry,result:{...entry.result,items:entry.result.items.map(publicAnnouncement)}};
     return entry;
   }
   const operationExpiry=()=>now()+policy.operationRetentionDays*86_400_000;

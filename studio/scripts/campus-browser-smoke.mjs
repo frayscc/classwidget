@@ -295,7 +295,9 @@ try {
   await page.getByLabel('通知标题', { exact: true }).fill(title);
   await page.getByLabel('通知正文', { exact: true }).fill('请在一楼集合。');
   await button('重要提醒').click();
-  await page.getByLabel('语音播报', { exact:true }).check();
+  await page.getByLabel('播放提示音', { exact:true }).check();
+  assert.equal(await page.getByLabel('语音播报', { exact:true }).count(), 0);
+  assert.equal(await page.getByText('音色管理', { exact:true }).count(), 0);
   await button('核对并发送').click();
   await button('确认发送').click();
   await button('查看 ' + title).waitFor();
@@ -306,9 +308,12 @@ try {
   const [notice] = state.announcements.items;
   assert.equal(notice.title, title);
   assert.equal(notice.speak, undefined);
-  const spoken = await deviceRequest('display?announcements=1&speech=1&dutyLeaders=1', undefined, 200, deviceToken);
-  assert.equal(spoken.announcements.items[0].speak, true);
-  assert.equal(spoken.days[1]?.groupId, undefined);
+  const legacy = await deviceRequest('display?announcements=1&speech=1&dutyLeaders=1', undefined, 200, deviceToken);
+  assert.equal(legacy.announcements.items[0].speak, undefined);
+  assert.equal(legacy.days[1]?.groupId, undefined);
+  assert.equal(legacy.announcements.items[0].chime, undefined);
+  const chiming = await deviceRequest('display?announcements=1&chime=1', undefined, 200, deviceToken);
+  assert.equal(chiming.announcements.items[0].chime, true);
   const applied = {
     bindingId,
     generation,
@@ -353,7 +358,7 @@ try {
   await page.getByLabel('通知状态').selectOption('已归档');
   await button('查看 ' + title).waitFor();
   assert.equal((await display()).displayRevision, beforeArchive.displayRevision);
-  console.log('PASS 重要通知语音兼容、设备应用、手动确认、置顶保留确认、编辑后旧确认失效、归档重载');
+  console.log('PASS 重要通知兼容、设备应用、手动确认、置顶保留确认、编辑后旧确认失效、归档重载');
   const attendance = () =>
     deviceRequest('display?attendance=1', undefined, 200, deviceToken).then((r) => r.attendance);
   assert.equal(await attendance(), undefined);

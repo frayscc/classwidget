@@ -293,7 +293,12 @@ pub fn render_offscreen(
 /// Writes RGBA8 pixels as a PNG file.
 pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
     let file = std::fs::File::create(path)?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    write_png_to(std::io::BufWriter::new(file), w, h, rgba)
+}
+
+/// Also used for local application icons, without a temporary file.
+pub fn write_png_to(out: impl std::io::Write, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
+    let mut enc = png::Encoder::new(out, w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().map_err(std::io::Error::other)?;

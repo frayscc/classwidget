@@ -152,6 +152,7 @@ export class CampusController {
       res.end(output.body);
     } catch (error) {
       if (res.destroyed) return;
+      if (res.headersSent) {res.destroy();return;}
       if (error instanceof RequestFailure) return sendError(res,error.status,error.code,error.reason);
       console.error("Campus request rolled back");
       sendError(res,503,"TEMPORARY_FAILURE","CAMPUS_UNAVAILABLE");

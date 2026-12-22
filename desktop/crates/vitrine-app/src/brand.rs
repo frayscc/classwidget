@@ -1,2 +1,5 @@
 //! Product identity is independent from the compatible upstream engine version.
-pub const VERSION: &str = "0.7.1";
+pub const VERSION: &str = "0.10.1";
+
+/// Desktop-only fixes must not force a teaching suite reinstall.
+pub const TEACHING_VERSION: &str = "0.10.0";

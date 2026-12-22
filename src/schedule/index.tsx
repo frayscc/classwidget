@@ -35,7 +35,7 @@ function Schedule() {
         + 64 <= contentWidth(size().width, cardPadding(compact())))));
   const capacity = () => listLayout().rows;
   const primary = () => compact() ? state().next ?? state().current : state().current ?? state().next;
-  const title = () => !available() ? error() ? "配置无效" : compact() && week().kind === "after" ? "学期结束" : week().message : primary()?.subject ?? (compact() && state().kind === "ended" ? "课程结束" : state().label);
+  const title = () => !available() ? error() ? "配置无效" : compact() && week().kind === "after" ? "学期结束" : week().message : primary()?.subject ?? (state().kind === "ended" && textWidth(state().label, large() ? tokens.type.scheduleHeading : 36) > contentWidth(size().width, cardPadding(compact())) ? "课程结束" : state().label);
   const hint = () => state().current ? `距下课 ${state().remaining}分钟` : state().next ? `距上课 ${state().remaining}分钟` : state().label;
   const label = (px: number = tokens.type.caption, accent = false) => ({ ...font(px, 1, 500), color: accent ? p().accent : p().text, width: "100%", textOverflow: "ellipsis" as const });
   return <view style={{ ...surface(p(), size().width, size().height), padding: cardPadding(compact()), flexDirection: "column", justifyContent: large() ? "flex-start" : "center", gap: geometry.gap }}>
@@ -50,7 +50,7 @@ function Schedule() {
       <view style={{ width: "100%", flexDirection: "column", gap: geometry.rowGap, marginTop: geometry.marginTop, flexShrink: 0 }}>
         <For each={resolved().lessons.slice(0, capacity())}>{lesson => <view style={{ width: "100%", height: listLayout().rowHeight, flexShrink: 0, paddingHorizontal: 8, borderRadius: tokens.radiusSmall, background: state().current?.id === lesson.id ? p().track : "transparent", flexDirection: "row", alignItems: "center", gap: 8 }}>
           <text style={{ ...font(tokens.type.caption, 1, 600), color: p().secondary, width: 32, flexShrink: 0 }}>{lesson.id}</text>
-          <view style={{ flexDirection: listLayout().inline ? "row" : "column", flexGrow: 1, minWidth: 0, alignItems: "center", justifyContent: listLayout().inline ? "space-between" : "center" }}><text style={{ ...label(tokens.type.body, state().current?.id === lesson.id), width: listLayout().inline ? undefined : "100%" }}>{lesson.subject}</text><text style={{ ...label(tokens.type.caption), width: listLayout().inline ? undefined : "100%" }}>{lesson.start}–{lesson.end}{lesson.note ? ` · ${lesson.note}` : ""}</text></view>
+          <view style={{ flexDirection: listLayout().inline ? "row" : "column", flexGrow: 1, minWidth: 0, alignItems: "center", justifyContent: listLayout().inline ? "space-between" : "center" }}><text style={{ ...label(tokens.type.body, state().current?.id === lesson.id), fontWeight: tokens.weight.semibold, width: listLayout().inline ? undefined : "100%" }}>{lesson.subject}</text><text style={{ ...label(tokens.type.caption), fontWeight: tokens.weight.semibold, width: listLayout().inline ? undefined : "100%" }}>{lesson.start}–{lesson.end}{lesson.note ? ` · ${lesson.note}` : ""}</text></view>
         </view>}</For>
       </view>
     </Show>

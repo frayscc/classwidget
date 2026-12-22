@@ -1417,7 +1417,12 @@ export interface components {
             displayRevision: components["schemas"]["Revision"];
         };
         AnnouncementWrite: {
-            speak?: boolean;
+            chime?: boolean;
+            /**
+             * @deprecated
+             * @constant
+             */
+            speak?: false;
             operationId: components["schemas"]["Id"];
             /** @enum {string} */
             action: "create" | "update" | "withdraw" | "pin" | "archive";
@@ -1452,7 +1457,7 @@ export interface components {
             confirmations: components["schemas"]["AnnouncementConfirmation"][];
         };
         AnnouncementItem: {
-            speak?: boolean;
+            chime?: boolean;
             archived?: boolean;
             id: components["schemas"]["Id"];
             contentRevision: components["schemas"]["Revision"];
@@ -1482,7 +1487,7 @@ export interface components {
             devices: components["schemas"]["AnnouncementDevice"][];
         };
         AnnouncementDisplayItem: {
-            speak?: boolean;
+            chime?: boolean;
             id: components["schemas"]["Id"];
             contentRevision: components["schemas"]["Revision"];
             title: string;
@@ -7509,7 +7514,8 @@ export interface operations {
                 /** @description Include teaching term ranges independently of timetable publication. */
                 calendar?: 1;
                 attendance?: 1;
-                speech?: 1;
+                /** @description Include requested notification chimes in the device projection. */
+                chime?: 1;
                 /** @description Opt in to versioned classroom notices. */
                 announcements?: 1;
                 /** @description Include enabled countdowns in display order when published, including empty lists. */

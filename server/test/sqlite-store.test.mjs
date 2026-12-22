@@ -177,7 +177,8 @@ test("backup is readable without WAL and upgrades create a distinct pre-upgrade 
   store.close();
   sql(db=>db.exec(`DROP INDEX operation_lookup; DROP INDEX operation_expiry;
     DROP INDEX audit_school_at; DROP INDEX notice_history_lookup; DROP INDEX outbox_pending;
-    DELETE FROM schema_migration WHERE version=2; PRAGMA user_version=1;`));
+    DROP TABLE tts_voice; DROP TABLE tts_preference; DROP TABLE tts_device;
+    DELETE FROM schema_migration WHERE version>=2; PRAGMA user_version=1;`));
   const upgraded=open();
   assert.equal(upgraded.school().schoolId,schoolId);
   const folder=join(directory,"backups");

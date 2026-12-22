@@ -137,6 +137,13 @@ impl WidgetInstance {
         let entry = package.resolve(&inst.widget.entry);
         match std::fs::read_to_string(&entry) {
             Ok(code) => {
+                if inst.package_id == crate::data_core::TEACHING_PACKAGE
+                    && widget_id == "shortcuts"
+                    && (code != include_str!(concat!(env!("OUT_DIR"), "/shortcuts.js"))
+                        || !inst.widget.permissions.is_empty())
+                {
+                    return Err("请重新安装随 ClassWidget 提供的快捷方式组件。".into());
+                }
                 if let Err(e) = inst.script.run_bundle(&code, &inst.widget.entry) {
                     inst.fail(format!("script error: {e}"));
                 }

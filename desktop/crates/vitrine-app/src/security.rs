@@ -79,6 +79,9 @@ pub enum Op {
     Lock,
     Activity,
     SaveLayout(Layout),
+    #[serde(skip)]
+    RecoverLayout([u8; 32]),
+    ChangeShortcut(crate::shortcuts::Change),
     SaveSchedule(Box<crate::schedule_manager::Change>),
     ScheduleBook(crate::schedule_manager::BookEdit),
     SaveTerm {
@@ -154,9 +157,7 @@ fn status(a: &mut Authority) -> Value {
     json!({"configured":m.configured(),"unlocked":m.state()==State::Unlocked,
         "session":m.current_session().map(Session::id),"editing":crate::runtime::EDITING.load(Ordering::Relaxed)})
 }
-pub fn start() -> Result<(), String> {
-    let dir = paths::data_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+fn init_authority(dir: PathBuf) -> Result<Arc<Mutex<Authority>>, String> {
     let credential = dir.join("security.phc");
     let loaded = match std::fs::metadata(&credential).and_then(|meta| {
         if meta.len() > 512 {
@@ -181,6 +182,26 @@ pub fn start() -> Result<(), String> {
     AUTHORITY
         .set(authority.clone())
         .map_err(|_| "authority already running")?;
+    Ok(authority)
+}
+static OFFLINE: OnceLock<()> = OnceLock::new();
+pub fn start_recovery() -> Result<(), String> {
+    let a = init_authority(paths::data_dir())?;
+    if !a
+        .lock()
+        .map_err(|_| "权限服务不可用")?
+        .manager
+        .as_ref()
+        .is_some_and(|m| m.configured())
+    {
+        return Err("未找到有效管理密码，停止操作。".into());
+    }
+    OFFLINE.set(()).map_err(|_| "已在修复".to_owned())
+}
+pub fn start() -> Result<(), String> {
+    let dir = paths::data_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let authority = init_authority(dir.clone())?;
     let listener =
         TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let endpoint = Endpoint {
@@ -315,7 +336,13 @@ fn dispatch_with_activity(
                 .map_err(error)?;
         }
         Op::Unlock(password) => {
-            m.unlock(&Zeroizing::new(password)).map_err(error)?;
+            let session = m.unlock(&Zeroizing::new(password)).map_err(error)?;
+            if OFFLINE.get().is_none() {
+                m.authorize(session).map_err(error)?;
+                if let Err(e) = crate::layout_recovery::preserve_upgrade(&data_dir) {
+                    log::warn!("layout snapshot: {e}");
+                }
+            }
         }
         Op::Lock => {
             m.lock();
@@ -360,7 +387,14 @@ fn dispatch_with_activity(
                         &crate::schedule_manager::today(),
                     )?;
                 }
+                Op::ChangeShortcut(change) => {
+                    crate::shortcuts::save(&data_dir.join("layout.json"), change)?;
+                }
+                Op::RecoverLayout(token) => crate::layout_recovery::commit(&data_dir, token)?,
                 Op::SaveLayout(layout) => save_layout(&data_dir.join("layout.json"), layout)?,
+                Op::SaveConfig(config) if !config.wallpaper.valid() => {
+                    return Err("请检查壁纸和城市设置。".into());
+                }
                 Op::SaveConfig(config) => config
                     .save(&data_dir.join("settings.json"))
                     .map_err(|e| e.to_string())?,
@@ -394,7 +428,8 @@ fn dispatch_with_activity(
 /// Only allow presentation changes. Compare against disk, not a panel's snapshot,
 /// so an older panel cannot write a roster or a former class back via SaveLayout.
 fn save_layout(path: &std::path::Path, mut next: Layout) -> Result<(), String> {
-    let old = Layout::load(path).map_err(|e| e.to_string())?;
+    let old = Layout::load(path)
+        .map_err(|e| format!("无法读取 layout.json，请退出后运行布局修复工具。{e}"))?;
     for item in &mut next.instances {
         let prev = old
             .instance(&item.id)
@@ -460,6 +495,15 @@ fn endpoint() -> Result<&'static Endpoint, String> {
     ENDPOINT.get().ok_or("权限服务不可用".into())
 }
 pub fn request(op: Op, session: Option<u64>) -> Result<Value, String> {
+    if OFFLINE.get().is_some() {
+        if !matches!(
+            op,
+            Op::Status | Op::Unlock(_) | Op::Lock | Op::RecoverLayout(_)
+        ) {
+            return Err("离线修复不支持此操作".into());
+        }
+        return dispatch(AUTHORITY.get().ok_or("权限服务不可用")?, session, op);
+    }
     let endpoint = endpoint()?;
     let addr = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, endpoint.port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(1))
@@ -562,6 +606,12 @@ pub fn lock() {
         m.lock();
     }
 }
+pub fn shortcuts_configured() -> bool {
+    AUTHORITY
+        .get()
+        .and_then(|a| a.lock().ok())
+        .is_some_and(|a| a.manager.as_ref().is_some_and(|m| m.configured()))
+}
 pub fn needs_setup() -> bool {
     AUTHORITY
         .get()
@@ -577,7 +627,7 @@ pub(crate) fn install_official_suite(epoch: u64) -> Result<(), String> {
         m.authorize(Session::from_id(epoch)).map_err(error)?;
         a.data_dir.join("packages")
     };
-    let bytes = include_bytes!("../../../../teaching-0.7.1.vitrine");
+    let bytes = include_bytes!("../../../../teaching-0.10.0.vitrine");
     let prepared = package::prepare_reader(std::io::Cursor::new(bytes.as_slice()), &dir)
         .map_err(|e| e.to_string())?;
     commit_install(authority, Some(epoch), prepared, false).map(|_| ())
@@ -673,6 +723,67 @@ pub fn watch_management_windows() -> ManagementWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_recovery_obeys_classroom_lock_and_retains_original() {
+        let (sandbox, auth, password) = fixture();
+        let path = sandbox.0.join("layout.json");
+        let cred = std::fs::read(sandbox.0.join("security.phc")).unwrap();
+        std::fs::write(&path, [0; 32]).unwrap();
+        let token = crate::layout_recovery::inspect(&sandbox.0, &[0; 32]).token;
+        assert!(dispatch(&auth, None, Op::RecoverLayout(token)).is_err());
+        let session =
+            dispatch(&auth, None, Op::Unlock(password.clone())).unwrap()["session"].as_u64();
+        assert!(dispatch(&auth, session, Op::SaveLayout(Layout::default())).is_err());
+        dispatch(&auth, None, Op::Lock).unwrap();
+        let current = dispatch(&auth, None, Op::Unlock(password)).unwrap()["session"].as_u64();
+        assert!(dispatch(&auth, session, Op::RecoverLayout(token)).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), [0; 32]);
+        dispatch(&auth, current, Op::RecoverLayout(token)).unwrap();
+        assert_eq!(std::fs::read(sandbox.0.join("security.phc")).unwrap(), cred);
+        assert!(Layout::load(&path).unwrap().instances.is_empty());
+        dispatch(&auth, current, Op::SaveLayout(Layout::default())).unwrap();
+    }
+    #[test]
+    fn upgrade_preserves_layout_bytes_and_never_restores_over_live_edits() {
+        let (sandbox, auth, password) = fixture();
+        let path = sandbox.0.join("layout.json");
+        let snapshot = sandbox.0.join("layout.json.before-0.10.1.bak");
+        let raw = if let Some(source) = std::env::var_os("CW_TEST_UPGRADE_LAYOUT") {
+            std::fs::read(source).unwrap()
+        } else {
+            br#"{"instances":[{"id":"unique","package":"dev.classwidget.teaching","widget":"countdown","monitor":"primary","x":5,"y":3,"w":4,"h":2,"settings":{"theme":"dark","color":"blue"}}]}"#.to_vec()
+        };
+        std::fs::write(&path, &raw).unwrap();
+        let layout = Layout::load(&path).unwrap();
+        assert!(!layout.instances.is_empty());
+        assert!(dispatch(&auth, None, Op::Unlock("wrong".into())).is_err());
+        assert!(!snapshot.exists());
+        let session =
+            dispatch(&auth, None, Op::Unlock(password.clone())).unwrap()["session"].as_u64();
+        assert!(std::fs::read(&path).unwrap() == raw);
+        assert!(std::fs::read(&snapshot).unwrap() == raw);
+        let mut edited = layout.clone();
+        edited.instances[0].x += 1;
+        dispatch(&auth, session, Op::SaveLayout(edited)).unwrap();
+        assert!(std::fs::read(path.with_extension("json.bak")).unwrap() == raw);
+        let changed = std::fs::read(&path).unwrap();
+        assert!(changed != raw);
+        dispatch(&auth, None, Op::Lock).unwrap();
+        dispatch(&auth, None, Op::Unlock(password)).unwrap();
+        assert!(std::fs::read(&path).unwrap() == changed);
+        assert!(std::fs::read(&snapshot).unwrap() == raw);
+        let after = Layout::load(&path).unwrap();
+        assert_eq!(layout.instances.len(), after.instances.len());
+        for (before, now) in layout.instances.iter().zip(&after.instances) {
+            assert!(before.settings == now.settings && before.id == now.id);
+        }
+        println!(
+            "Verified {} instances, {} bytes, snapshot and settings",
+            layout.instances.len(),
+            raw.len()
+        );
+    }
     struct Sandbox(PathBuf);
     impl Drop for Sandbox {
         fn drop(&mut self) {
@@ -792,6 +903,67 @@ mod tests {
                 .contains("本地记录只读")
         );
         assert_eq!(before, std::fs::read(&path).unwrap());
+    }
+
+    #[test]
+    fn shortcut_slots_require_session_and_revision_and_keep_paths_out_of_widgets() {
+        use crate::shortcuts::{Action, Change, read, revision};
+        let (sandbox, auth, password) = fixture();
+        let session = dispatch(&auth, None, Op::Unlock(password)).unwrap()["session"].as_u64();
+        let path = sandbox.0.join("layout.json");
+        let mut layout: Layout = serde_json::from_value(json!({"instances":[{
+            "id":"local","package":"dev.classwidget.teaching","widget":"shortcuts",
+            "monitor":"primary","x":2,"y":0,"w":6,"h":4
+        }]}))
+        .unwrap();
+        layout.save(&path).unwrap();
+        let folder = sandbox.0.join("本机文件");
+        std::fs::create_dir(&folder).unwrap();
+        let op = |expected, action| {
+            Op::ChangeShortcut(Change {
+                instance: "local".into(),
+                expected,
+                action,
+            })
+        };
+        let add = || {
+            op(
+                None,
+                Action::Add {
+                    path: folder.to_string_lossy().into_owned(),
+                    folder: true,
+                },
+            )
+        };
+        assert!(dispatch(&auth, None, add()).is_err());
+        dispatch(&auth, session, add()).unwrap();
+        assert!(dispatch(&auth, session, op(None, Action::Remove(0))).is_err());
+        let load = || Layout::load(&path).unwrap().instances.remove(0);
+        let before = load();
+        assert_eq!(read(&before).unwrap()[0].path, folder.to_string_lossy());
+        let settings =
+            crate::data_core::widget_settings(None, &before, &Default::default(), "2026-12-22");
+        assert_eq!(
+            Value::Object(settings),
+            json!({"_shortcuts":[{"id":"0","label":"本机文件","kind":"folder"}]})
+        );
+        let mut forged = before.clone();
+        forged.id = "another".into();
+        assert!(read(&forged).is_err());
+        layout.instances[0]
+            .settings
+            .insert("_shortcuts".into(), json!([{"path":"fake"}]));
+        assert!(dispatch(&auth, session, Op::SaveLayout(layout)).is_err());
+        dispatch(
+            &auth,
+            session,
+            op(revision(&before), Action::Rename(0, "美术".into())),
+        )
+        .unwrap();
+        assert_eq!(read(&load()).unwrap()[0].label, "美术");
+        dispatch(&auth, None, Op::Lock).unwrap();
+        assert!(dispatch(&auth, session, op(revision(&load()), Action::Remove(0))).is_err());
+        assert_eq!(read(&load()).unwrap()[0].label, "美术");
     }
 
     #[test]
@@ -1110,7 +1282,7 @@ mod tests {
         std::fs::write(&js, "// legacy card without keypad").unwrap();
         assert!(ensure(active.unwrap()).unwrap());
         let updated = package::open_dir(&suite).unwrap();
-        assert_eq!(updated.manifest.version, crate::brand::VERSION);
+        assert_eq!(updated.manifest.version, crate::brand::TEACHING_VERSION);
         assert!(updated.widget("attendance").unwrap().interactive);
         assert!(std::fs::read_to_string(&js).unwrap().contains("_rollCall"));
         assert!(!ensure(active.unwrap()).unwrap());

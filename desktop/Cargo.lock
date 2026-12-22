@@ -5310,6 +5310,7 @@ dependencies = [
  "vitrine-system",
  "vitrine-widgets",
  "windows",
+ "windows-core",
  "windows-numerics",
 ]
 

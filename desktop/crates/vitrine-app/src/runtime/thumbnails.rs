@@ -46,7 +46,12 @@ impl Request {
         }
         let mut frames = Map::new();
         for live in &mut runtime.widgets {
-            if !is_teaching_widget(&live.entry.package, &live.entry.widget)
+            let local = live.entry.package == crate::data_core::TEACHING_PACKAGE
+                && matches!(
+                    live.entry.widget.as_str(),
+                    "shortcuts" | "flip-clock" | "weather"
+                );
+            if !(local || is_teaching_widget(&live.entry.package, &live.entry.widget))
                 || !self.ids.contains(&live.entry.id)
                 || runtime
                     .roll_call
@@ -163,12 +168,19 @@ mod tests {
         let duty = serde_json::json!({"configured":true,"today":{"flexible":true,"people":people,
             "slots":[{"area":null,"members":names}],"groupName":"第三组","leader":{"actual":names[0]}}});
         let notices = serde_json::json!({"items":[{"title":"班会","body":"周五举行","pinned":true},{"title":"还书","body":"请按时归还图书"}]});
+        let links = serde_json::json!([{"id":"0","label":"科学","kind":"folder"},{"id":"1","label":"绘画","kind":"app"}]);
         for (id, w, h, data) in [
+            ("shortcuts", 424, 280, links),
             ("duty", 560, 136, duty),
             ("announcement", 276, 920, notices),
         ] {
             let size = (w as f32, h as f32);
-            let settings = serde_json::json!({"theme":"light","_teaching":data}).to_string();
+            let settings = if id == "shortcuts" {
+                serde_json::json!({"theme":"light","_shortcuts":data})
+            } else {
+                serde_json::json!({"theme":"light","_teaching":data})
+            }
+            .to_string();
             let mut inst =
                 WidgetInstance::new(&gpu, &pkg, id, "example", &settings, "{}", size).unwrap();
             inst.pump();
@@ -203,6 +215,26 @@ mod tests {
                     &pixels,
                 )
                 .unwrap();
+            }
+            if id == "shortcuts" {
+                let mut targets = std::collections::BTreeSet::new();
+                for x in (0..w).step_by(4) {
+                    for y in (0..h).step_by(4) {
+                        if let Some(slot) = inst
+                            .renderer
+                            .hit_test(x as f32, y as f32)
+                            .and_then(|node| inst.renderer.scene.node(node))
+                            .and_then(|n| n.attr("dataShortcutId"))
+                            .and_then(|v| v.as_str())
+                        {
+                            targets.insert(slot.to_owned());
+                        }
+                    }
+                }
+                assert_eq!(
+                    targets,
+                    ["0".to_owned(), "1".to_owned()].into_iter().collect()
+                );
             }
             if id == "duty" {
                 let mut targets = std::collections::BTreeSet::new();

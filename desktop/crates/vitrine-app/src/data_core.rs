@@ -2626,8 +2626,16 @@ pub(crate) fn hidden_setting(package: &str, widget: &str, key: &str) -> bool {
             ),
             "attendance" => matches!(
                 key,
-                "registerMode" | "showProgress" | "showStatusText" | "showNames"
+                "registerMode"
+                    | "showRatio"
+                    | "periodLayout"
+                    | "nameScroll"
+                    | "showProgress"
+                    | "showStatusText"
+                    | "showNames"
             ),
+            "shortcuts" => key == "showNames",
+            "flip-clock" => matches!(key, "showSeconds" | "animate"),
             "announcement" => matches!(key, "showPinnedBadge" | "showExpiry" | "pinnedOnly"),
             _ => false,
         })
@@ -2650,6 +2658,7 @@ pub fn widget_settings(
         .unwrap_or_default();
     settings.extend(entry.settings.clone());
     settings.retain(|key, _| !hidden_setting(&entry.package, &entry.widget, key));
+    crate::shortcuts::project(entry, &mut settings);
     inject_teaching_into_settings(
         &mut settings,
         &entry.package,

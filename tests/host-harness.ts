@@ -22,7 +22,7 @@ export async function hostInstance(bundle: string, settings = {}, size = { width
     ops: (raw: string) => {
       batches++;
       for (const [op, id, a, b] of JSON.parse(raw)) {
-        if (op === 0) nodes.set(id, { tag: a, children: [], props: {} });
+        if (op === 0) nodes.set(id, { id, tag: a, children: [], props: {} });
         if (op === 1) nodes.get(id).props[a] = b;
         if (op === 2) nodes.get(id).text = a;
         if (op === 3) {
@@ -46,6 +46,8 @@ export async function hostInstance(bundle: string, settings = {}, size = { width
   };
   return {
     targets: () => visible().filter(n => n.props?.onClick && n.props?.["data-duty-id"]).map(n => n.props["data-duty-id"]),
+    shortcutTargets: () => visible().filter(n => n.props?.onClick && n.props?.["data-shortcut-id"]).map(n => n.props["data-shortcut-id"]),
+    pageControls: () => visible().filter(n => n.props?.onClick && !n.props?.["data-shortcut-id"]).map(n => n.id),
     styles: () => visible().map(n => n.props?.style).filter(Boolean),
     text: () => visible().map(n => n.text ?? '').join(''),
     circles: () => visible().filter(n => n.tag === 'circle'),

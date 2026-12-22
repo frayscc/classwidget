@@ -1,9 +1,9 @@
 {
   "id": "dev.classwidget.teaching",
   "name": "ClassWidget 教学组件",
-  "version": "0.7.1",
+  "version": "0.10.0",
   "author": "ClassWidget",
-  "description": "面向教室大屏的统一教学组件套件：教学周历、倒计时、课程表、值日、考勤与班级公告",
+  "description": "面向教室大屏的统一教学组件套件：教学周历、倒计时、课程表、值日、考勤、班级公告、翻页时钟、快捷方式与天气",
   "minEngine": "2.0.0",
   "icon": "assets/icon.png",
   "widgets": [
@@ -100,6 +100,54 @@
         "max": [18, 14]
       },
       "variants": [[2, 2], [4, 2], [4, 3], [6, 2], [6, 4], [8, 4]],
+      "interactive": false,
+      "permissions": []
+    },
+    {
+      "id": "flip-clock",
+      "name": "翻页时钟",
+      "description": "大字显示本机时间，可选秒和翻页动画。",
+      "entry": "src/flip-clock/index.tsx",
+      "settings": "src/flip-clock/settings.json",
+      "preview": "assets/previews/flip-clock.png",
+      "size": {
+        "default": [6, 3],
+        "min": [4, 2],
+        "max": [24, 10]
+      },
+      "variants": [[4, 2], [6, 3], [8, 4], [12, 5], [16, 6]],
+      "interactive": false,
+      "permissions": []
+    },
+    {
+      "id": "shortcuts",
+      "name": "快捷方式",
+      "description": "单击打开常用软件和学科文件夹。在组件设置中添加。",
+      "entry": "src/shortcuts/index.tsx",
+      "settings": "src/shortcuts/settings.json",
+      "preview": "assets/previews/shortcuts.png",
+      "size": {
+        "default": [6, 4],
+        "min": [2, 2],
+        "max": [16, 12]
+      },
+      "variants": [[2, 2], [4, 2], [6, 2], [6, 4], [8, 4]],
+      "interactive": true,
+      "permissions": []
+    },
+    {
+      "id": "weather",
+      "name": "天气",
+      "description": "显示当前气温、天气与未来几天的预报。城市与日夜壁纸共用，在「桌面壁纸」中设置。",
+      "entry": "src/weather/index.tsx",
+      "settings": "src/weather/settings.json",
+      "preview": "assets/previews/weather.png",
+      "size": {
+        "default": [4, 2],
+        "min": [2, 2],
+        "max": [10, 8]
+      },
+      "variants": [[2, 2], [4, 2], [4, 4], [6, 4], [6, 6]],
       "interactive": false,
       "permissions": []
     }

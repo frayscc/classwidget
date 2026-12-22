@@ -2343,6 +2343,38 @@ mod tests {
         ui
     }
 
+    #[test]
+    fn native_wallpaper_gallery() {
+        let ui = light_test_ui();
+        let c = Config::default();
+        init_paper(&ui, &c);
+        assert_eq!(ui.get_paper_images().row_count(), 9);
+        assert_eq!(ui.get_paper_hours().row_count(), 36);
+        ui.set_paper_style(7);
+        assert!(!ui.get_paper_weather());
+        ui.set_page(18);
+        ui.show().unwrap();
+        for (w, h, theme) in [(980, 680, 1), (760, 590, 2)] {
+            ui.window().set_size(slint::PhysicalSize::new(w, h));
+            ui.set_theme(theme);
+            ui.set_paper_weather(true);
+            ui.set_paper_city(s("杭州"));
+            if let Some(dir) = std::env::var_os("CLASSWIDGET_TEST_SNAPSHOTS") {
+                let _ = ui.window().take_snapshot().unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                slint::platform::update_timers_and_animations();
+                let im = ui.window().take_snapshot().unwrap();
+                vitrine_render::compose::write_png(
+                    &std::path::PathBuf::from(dir).join(format!("paper-{w}.png")),
+                    im.width(),
+                    im.height(),
+                    im.as_bytes(),
+                )
+                .unwrap();
+            }
+        }
+    }
+
     fn light_test_ui() -> PanelWindow {
         use slint::platform::{
             self,

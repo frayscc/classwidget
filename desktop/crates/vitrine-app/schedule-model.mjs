@@ -1,5 +1,16 @@
 import {build} from "esbuild";
 import {join} from "node:path";
+import {readFileSync, writeFileSync} from "node:fs";
+import {unzipSync} from "fflate";
+
+// The launcher accepts clicks when management is locked. Pin its executable
+// script to the exact bundled version, independently of package names.
+if (process.argv[3]) {
+  const entry = "widgets/shortcuts/index.js";
+  const source = unzipSync(readFileSync(process.argv[3]), {filter: file => file.name === entry})[entry];
+  if (!source) throw new Error("Rebuild the teaching suite with the shortcuts widget");
+  writeFileSync(join(process.argv[2], "shortcuts.js"), source);
+}
 await build({
   stdin: { resolveDir: process.cwd(), contents: `
     import {parseData} from "../../../src/schedule/parse.ts";

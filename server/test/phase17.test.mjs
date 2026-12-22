@@ -209,7 +209,7 @@ test("SQLite: classroom publication, device subscriptions, roles, cross-module h
   assert.equal((await projection(peer)).displayRevision,peerBefore.displayRevision);
 
   const notices=C+"/announcements";
-  const notice=op({...example("AnnouncementWrite"),startDate:"2026-12-17",endDate:"",additionalClassIds:[b.classId]});
+  const notice=op({...example("AnnouncementWrite"),chime:true,startDate:"2026-12-17",endDate:"",additionalClassIds:[b.classId]});
   await post(notices,readOnly,notice,403);
   // Fail the history append after both classes' boards and queued events were written.
   // A retry with the same operation ID must then commit exactly once.
@@ -224,7 +224,24 @@ test("SQLite: classroom publication, device subscriptions, roles, cross-module h
   assert.equal((await projection(device)).displayRevision,combined.displayRevision);
   assert.equal((await projection(peer)).displayRevision,peerBefore.displayRevision);
   const created=await post(notices,auth,notice);
+  // Simulate a pre-upgrade notice and durable write response in the isolated database.
+  const legacy=new DatabaseSync(dbPath);
+  try {
+    assert.equal(legacy.prepare("UPDATE announcements SET data=json_set(data,'$.items[0].speak',json('true')) WHERE class_id=?")
+      .run(C.split("/").at(-1)).changes,1);
+    assert.equal(legacy.prepare("UPDATE operation_result SET data=json_set(data,'$.result.items[0].speak',json('false')) WHERE json_extract(id,'$[2]')=? AND json_extract(data,'$.status')=200")
+      .run(notice.operationId).changes,1);
+  } finally {legacy.close();}
+  assert.deepEqual((await get(notices,auth)).items,created.items);
+  assert.deepEqual((await get(C+"/operations/"+notice.operationId,auth)).result,created);
+  assert.deepEqual(await post(notices,auth,notice),created);
   const alert=await projection(device);
+  assert.deepEqual((await get("/device/display?announcements=1&speech=1",device.auth)).announcements,alert.announcements);
+  assert.equal(alert.announcements.items[0].speak,undefined);
+  assert.equal(alert.announcements.items[0].chime,undefined);
+  const enabled=await get("/device/display?announcements=1&chime=1",device.auth);
+  assert.equal(enabled.announcements.items[0].chime,true);
+  assert.equal(enabled.announcements.items[0].speak,undefined);
   assert.equal((await projection(peer)).announcements.items[0].title,notice.title);
   const {id,contentRevision}=alert.announcements.items[0];
   const confirm=op({id,contentRevision});
