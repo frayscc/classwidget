@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { countdown, parseTarget, eventTitle, layoutFor } from "../countdown/src/model.ts";
+import { countdown, parseTarget, eventTitle, layoutFor } from "../src/countdown/model.ts";
 
 test("civil days, today and past are independent of time of day", () => {
   assert.equal(countdown(new Date(2026, 11, 10, 23, 59), "2026-12-11").value, "1");
@@ -36,7 +36,7 @@ test("small, medium, large and narrow tall reorganize content", () => {
   assert.equal(layoutFor(280, 280), "large"); assert.equal(layoutFor(136, 208), "tall");
 });
 test("local civil boundaries across time zones, spring DST and fall DST", () => {
-  const model = new URL("../countdown/src/model.ts", import.meta.url).href;
+  const model = new URL("../src/countdown/model.ts", import.meta.url).href;
   for (const zone of ["Asia/Shanghai", "America/New_York", "Pacific/Kiritimati", "America/Sao_Paulo"]) {
     const script = `import assert from 'node:assert/strict'; import { countdown, parseTarget } from ${JSON.stringify(model)};
       assert.equal(countdown(new Date(2026,2,7,23,59),'2026-03-09').days,2);

@@ -1,0 +1,4 @@
+FROM caddy:2.10-alpine
+WORKDIR /srv/studio
+COPY . /srv/studio/
+RUN test -s index.html

@@ -39,6 +39,8 @@ impl Drop for Transaction {
 }
 use vitrine_widgets::{config::Config, gallery::Prefs, layout::Layout, package, paths};
 
+use crate::data_core::duty_management::{DutyCountChange, DutyDayEdit, DutyGuard};
+
 type Manager = SecurityManager<MonotonicClock>;
 struct Authority {
     manager: Option<Manager>,
@@ -63,6 +65,7 @@ struct Request {
 #[serde(tag = "kind", content = "data")]
 pub enum Op {
     Status,
+    Campus(crate::campus::Command),
     Initialize {
         password: String,
         confirmation: String,
@@ -78,6 +81,45 @@ pub enum Op {
     SaveLayout(Layout),
     SaveSchedule(Box<crate::schedule_manager::Change>),
     ScheduleBook(crate::schedule_manager::BookEdit),
+    SaveTerm {
+        expected_revision: u64,
+        term: crate::data_core::TermConfig,
+    },
+    SaveScheduleCore {
+        expected_revision: u64,
+        op: crate::data_core::ScheduleCoreOp,
+    },
+    SaveDuty {
+        expected_revision: u64,
+        duty: crate::data_core::DutyConfig,
+        #[serde(default)]
+        confirmation_sources: Option<(u64, u64)>,
+    },
+    SaveDutyPlan {
+        expected_plan: u64,
+        duty: crate::data_core::DutyConfig,
+        changes: Vec<DutyCountChange>,
+        clear_from: Option<std::collections::BTreeMap<String, u32>>,
+        removed_overrides: std::collections::BTreeMap<String, String>,
+    },
+    DutyDay {
+        guard: DutyGuard,
+        edit: DutyDayEdit,
+        confirmation: Option<String>,
+    },
+    RecordDutySkip {
+        expected_revision: u64,
+        record: crate::data_core::DutySkipRecord,
+    },
+    SaveAttendance {
+        expected_revision: u64,
+        edit: crate::data_core::AttendanceEdit,
+    },
+    SaveAnnouncement {
+        expected_revision: u64,
+        announcement: crate::data_core::AnnouncementConfig,
+    },
+    MigrateTeachingSuite,
     SaveConfig(Config),
     SaveGallery(Prefs),
     Install(String),
@@ -223,6 +265,10 @@ fn dispatch_with_activity(
     op: Op,
     renew: bool,
 ) -> Result<Value, String> {
+    if let Op::Campus(cmd) = op {
+        return crate::campus::service()?
+            .command(session.ok_or_else(|| error(Error::Locked))?, cmd);
+    }
     // Slow extraction occurs without holding the authority; only the atomic
     // package replacement holds the same lock as session revocation.
     if let Op::Install(path) = op {
@@ -251,12 +297,14 @@ fn dispatch_with_activity(
     if matches!(op, Op::Status) {
         return Ok(status(&mut a));
     }
-    let path = a.credential.clone();
-    let data_dir = a.data_dir.clone();
-    let m = a
-        .manager
-        .as_mut()
-        .ok_or_else(|| error(Error::InvalidHash))?;
+    let Authority {
+        manager,
+        credential,
+        data_dir,
+    } = &mut *a;
+    let path = credential.clone();
+    let data_dir = data_dir.clone();
+    let m = manager.as_mut().ok_or_else(|| error(Error::InvalidHash))?;
     match op {
         Op::Initialize {
             password,
@@ -269,7 +317,9 @@ fn dispatch_with_activity(
         Op::Unlock(password) => {
             m.unlock(&Zeroizing::new(password)).map_err(error)?;
         }
-        Op::Lock => m.lock(),
+        Op::Lock => {
+            m.lock();
+        }
         op => {
             let session = Session::from_id(session.ok_or_else(|| error(Error::Locked))?);
             m.authorize(session).map_err(error)?;
@@ -290,21 +340,27 @@ fn dispatch_with_activity(
                     return Ok(status(&mut a));
                 }
                 Op::Activity => {}
-                Op::ScheduleBook(edit) => {
-                    let (file, bytes) = edit.prepare(&data_dir)?;
-                    m.authorize(session).map_err(error)?;
-                    vitrine_widgets::atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
+                // Decode older IPC commands, but no local teaching write or
+                // confirmation path remains, including before first pairing.
+                Op::SaveSchedule(_)
+                | Op::ScheduleBook(_)
+                | Op::SaveTerm { .. }
+                | Op::SaveScheduleCore { .. }
+                | Op::SaveDuty { .. }
+                | Op::SaveDutyPlan { .. }
+                | Op::DutyDay { .. }
+                | Op::RecordDutySkip { .. }
+                | Op::SaveAttendance { .. }
+                | Op::SaveAnnouncement { .. } => {
+                    return Err("本地记录只读，请在 Studio 管理教学内容。".into());
                 }
-                Op::SaveSchedule(change) => {
-                    let layout = change.prepare(&data_dir)?;
-                    m.authorize(session).map_err(error)?;
-                    layout
-                        .save(&data_dir.join("layout.json"))
-                        .map_err(|e| e.to_string())?;
+                Op::MigrateTeachingSuite => {
+                    crate::data_core::migrate_teaching_suite(
+                        &data_dir,
+                        &crate::schedule_manager::today(),
+                    )?;
                 }
-                Op::SaveLayout(layout) => layout
-                    .save(&data_dir.join("layout.json"))
-                    .map_err(|e| e.to_string())?,
+                Op::SaveLayout(layout) => save_layout(&data_dir.join("layout.json"), layout)?,
                 Op::SaveConfig(config) => config
                     .save(&data_dir.join("settings.json"))
                     .map_err(|e| e.to_string())?,
@@ -335,6 +391,37 @@ fn dispatch_with_activity(
     }
     Ok(status(&mut a))
 }
+/// Only allow presentation changes. Compare against disk, not a panel's snapshot,
+/// so an older panel cannot write a roster or a former class back via SaveLayout.
+fn save_layout(path: &std::path::Path, mut next: Layout) -> Result<(), String> {
+    let old = Layout::load(path).map_err(|e| e.to_string())?;
+    for item in &mut next.instances {
+        let prev = old
+            .instance(&item.id)
+            .filter(|i| i.package == item.package && i.widget == item.widget);
+        let protected =
+            |key: &str| crate::data_core::hidden_setting(&item.package, &item.widget, key);
+        let transient =
+            |key: &str| matches!(key, "_teaching" | "_rollCall" | "_dutySkip" | "roster");
+        for (key, value) in &item.settings {
+            if protected(key) && prev.and_then(|i| i.settings.get(key)) != Some(value) {
+                return Err("本地记录只读，请在 Studio 管理教学内容。".into());
+            }
+        }
+        // An unchanged stale preview from an old layout must not block moving
+        // a card. Discard it instead of storing it again.
+        item.settings.retain(|k, _| !protected(k) || !transient(k));
+        if let Some(prev) = prev {
+            for (key, value) in &prev.settings {
+                if protected(key) && !transient(key) {
+                    item.settings.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    next.save(path).map_err(|e| e.to_string())
+}
+
 fn commit_install(
     authority: &Arc<Mutex<Authority>>,
     session: Option<u64>,
@@ -394,6 +481,29 @@ pub fn request(op: Op, session: Option<u64>) -> Result<Value, String> {
     }
     Ok(response["ok"].clone())
 }
+/// Serialize final device dispatch checks with Classroom Lock revocation.
+pub(crate) fn campus_authorize<T>(
+    epoch: u64,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = transaction();
+    let mut authority = AUTHORITY
+        .get()
+        .ok_or("权限服务不可用")?
+        .lock()
+        .map_err(|_| "权限服务不可用")?;
+    authority
+        .manager
+        .as_mut()
+        .ok_or_else(|| error(Error::InvalidHash))?
+        .authorize(Session::from_id(epoch))
+        .map_err(error)?;
+    if crate::runtime::EDITING.load(Ordering::Relaxed) {
+        return Err("请先退出桌面布局编辑".into());
+    }
+    f()
+}
+
 pub fn bind_client() -> Result<(), String> {
     let status = request(Op::Status, None)?;
     let session = status["session"]
@@ -459,6 +569,20 @@ pub fn needs_setup() -> bool {
         .and_then(|a| a.manager.as_ref().map(|m| !m.configured()))
         .unwrap_or(false)
 }
+pub(crate) fn install_official_suite(epoch: u64) -> Result<(), String> {
+    let authority = AUTHORITY.get().ok_or("权限服务不可用")?;
+    let dir = {
+        let mut a = authority.lock().map_err(|_| "权限服务不可用")?;
+        let m = a.manager.as_mut().ok_or("权限服务不可用")?;
+        m.authorize(Session::from_id(epoch)).map_err(error)?;
+        a.data_dir.join("packages")
+    };
+    let bytes = include_bytes!("../../../../teaching-0.7.1.vitrine");
+    let prepared = package::prepare_reader(std::io::Cursor::new(bytes.as_slice()), &dir)
+        .map_err(|e| e.to_string())?;
+    commit_install(authority, Some(epoch), prepared, false).map(|_| ())
+}
+
 pub fn local_mutate(op: Op) -> Result<Value, String> {
     let a = AUTHORITY.get().ok_or("权限服务不可用")?;
     let session = a
@@ -642,7 +766,7 @@ mod tests {
                 settings,
             }))
         };
-        use crate::schedule_manager::{Book, BookEdit, BookOp, snapshot};
+        use crate::schedule_manager::{BookEdit, BookOp};
         let edit = |revision, op| {
             Op::ScheduleBook(BookEdit {
                 id: "demo".into(),
@@ -657,36 +781,58 @@ mod tests {
         let active = request(Op::Unlock(password), None).unwrap()["session"].as_u64();
         assert!(request(save(), old).is_err());
         assert_eq!(before, std::fs::read(&path).unwrap());
-        request(save(), active).unwrap();
-        assert!(request(save(), active).is_err());
-        let saved = Layout::load(&path).unwrap();
-        let data = std::fs::read(&path).unwrap();
-        let original = snapshot(&saved.instances[0]);
-        assert!(request(edit(0, BookOp::Title("旧会话".into())), old).is_err());
-        request(edit(0, BookOp::Title("高一三班".into())), active).unwrap();
-        request(
-            edit(1, BookOp::Capture("秋季".into(), original.clone())),
-            active,
-        )
+        assert!(
+            request(save(), active)
+                .unwrap_err()
+                .contains("本地记录只读")
+        );
+        assert!(
+            request(edit(0, BookOp::Title("测试班".into())), active)
+                .unwrap_err()
+                .contains("本地记录只读")
+        );
+        assert_eq!(before, std::fs::read(&path).unwrap());
+    }
+
+    #[test]
+    fn layout_preserves_old_settings_but_never_accepts_teaching_edits() {
+        let (sandbox, a, password) = fixture();
+        let session = dispatch(&a, None, Op::Unlock(password)).unwrap()["session"].as_u64();
+        let path = sandbox.0.join("layout.json");
+        let mut layout: Layout = serde_json::from_value(json!({"instances":[{
+            "id":"a","package":"dev.classwidget.teaching","widget":"countdown",
+            "monitor":"primary","x":2,"y":0,"w":4,"h":2,
+            "settings":{"eventName":"旧事件"}
+        }]}))
         .unwrap();
-        let book = Book::load(&sandbox.0, "demo").unwrap();
-        assert_eq!(book.title, "高一三班");
-        assert_eq!(book.copies[0].settings["dataJson"], original["dataJson"]);
-        assert!(request(edit(2, BookOp::Capture("秋季".into(), original)), active).is_err());
-        assert!(request(edit(1, BookOp::Delete(0)), active).is_err());
-        request(edit(2, BookOp::Rename(0, "期末".into())), active).unwrap();
-        assert_eq!(
-            Book::load(&sandbox.0, "demo").unwrap().copies[0].name,
-            "期末"
-        );
-        request(edit(3, BookOp::Delete(0)), active).unwrap();
-        assert!(Book::load(&sandbox.0, "demo").unwrap().copies.is_empty());
-        assert_eq!(data, std::fs::read(&path).unwrap());
+        layout.save(&path).unwrap();
+        layout.instances[0].settings.clear();
+        layout.instances[0]
+            .settings
+            .insert("theme".into(), json!("dark"));
+        dispatch(&a, session, Op::SaveLayout(layout.clone())).unwrap();
+        let saved = Layout::load(&path).unwrap();
+        assert_eq!(saved.instances[0].settings["eventName"], "旧事件");
         assert_eq!(saved.instances[0].settings["theme"], "dark");
-        assert_eq!(
-            crate::schedule_manager::calendar_week(&sandbox.0, &saved, "2026-12-14"),
-            Some((16, 21))
-        );
+        for key in [
+            "eventName",
+            "_teaching",
+            "_rollCall",
+            "_dutySkip",
+            "roster",
+            "targetDate",
+        ] {
+            let mut forged = layout.clone();
+            forged.instances[0]
+                .settings
+                .insert(key.into(), json!("bad"));
+            assert!(
+                dispatch(&a, session, Op::SaveLayout(forged))
+                    .unwrap_err()
+                    .contains("只读")
+            );
+        }
+        assert_eq!(Layout::load(&path).unwrap(), saved);
     }
 
     #[test]
@@ -696,6 +842,38 @@ mod tests {
             Op::SaveLayout(Layout::default()),
             Op::SaveConfig(Config::default()),
             Op::SaveGallery(Prefs::default()),
+            Op::SaveTerm {
+                expected_revision: 0,
+                term: crate::data_core::TermConfig::default(),
+            },
+            Op::SaveScheduleCore {
+                expected_revision: 0,
+                op: crate::data_core::ScheduleCoreOp::RenameProfile {
+                    profile_id: "default".into(),
+                    name: "Test".into(),
+                },
+            },
+            Op::SaveDuty {
+                confirmation_sources: None,
+                expected_revision: 0,
+                duty: crate::data_core::DutyConfig::default(),
+            },
+            Op::RecordDutySkip {
+                expected_revision: 0,
+                record: crate::data_core::DutySkipRecord::default(),
+            },
+            Op::SaveAttendance {
+                expected_revision: 0,
+                edit: crate::data_core::AttendanceEdit::SetConfig {
+                    expected_count: 40,
+                    roster: vec![],
+                },
+            },
+            Op::SaveAnnouncement {
+                expected_revision: 0,
+                announcement: crate::data_core::AnnouncementConfig::default(),
+            },
+            Op::MigrateTeachingSuite,
             Op::Install("missing.vitrine".into()),
             Op::Uninstall("dev.test.pack".into()),
             Op::Autostart(true),
@@ -771,5 +949,188 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn datacore_ipc_in_private_process() {
+        use crate::data_core::*;
+        const KEY: &str = "CW_TEST_DATACORE_PROFILE";
+        let Ok(name) = std::env::var(KEY) else {
+            let name = format!(
+                "cw-datacore-{}",
+                classroom_security::random_nonce().replace('/', "_")
+            );
+            let dir = std::env::temp_dir().join(&name);
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "security::tests::datacore_ipc_in_private_process",
+                ])
+                .env(KEY, name)
+                .env("CLASSWIDGET_DATA_DIR", &dir)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stdout)
+            );
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+            return;
+        };
+        assert!(name.starts_with("cw-datacore-") && !name.contains(['/', '\\', ':']));
+        let dir = std::env::temp_dir().join(name);
+        assert_eq!(paths::data_dir(), dir);
+        std::fs::create_dir(&dir).unwrap();
+        let sandbox = Sandbox(dir);
+        let layout_path = sandbox.0.join("layout.json");
+        let layout: Layout = serde_json::from_value(json!({"instances":[{
+            "id":"s1","package":LEGACY_SCHEDULE_PACKAGE,"widget":"schedule",
+            "monitor":"primary","x":8,"y":0,"w":6,"h":14,
+            "settings":{"theme":"dark","firstWeekStart":"2026-08-31","lastWeek":21}
+        }]}))
+        .unwrap();
+        layout.save(&layout_path).unwrap();
+
+        start().unwrap();
+        let password = classroom_security::random_nonce();
+        request(
+            Op::Initialize {
+                password: password.clone(),
+                confirmation: password.clone(),
+            },
+            None,
+        )
+        .unwrap();
+
+        // Locked: all Data Core writes and migration are denied without creating teaching-data.json.
+        assert!(request(Op::MigrateTeachingSuite, None).is_err());
+        assert!(
+            request(
+                Op::SaveTerm {
+                    expected_revision: 0,
+                    term: TermConfig {
+                        first_week_start: "2026-08-31".into(),
+                        ..Default::default()
+                    },
+                },
+                None,
+            )
+            .is_err()
+        );
+        assert!(!sandbox.0.join("teaching-data.json").exists());
+
+        // Unlock, lock (revoking old session), re-unlock.
+        let old = request(Op::Unlock(password.clone()), None).unwrap()["session"].as_u64();
+        request(Op::Lock, None).unwrap();
+        let active = request(Op::Unlock(password), None).unwrap()["session"].as_u64();
+        assert!(request(Op::MigrateTeachingSuite, old).is_err());
+        assert!(!sandbox.0.join("teaching-data.json").exists());
+
+        // Migrate with active session.
+        request(Op::MigrateTeachingSuite, active).unwrap();
+        assert!(sandbox.0.join("teaching-data.json").is_file());
+        let migrated_layout = Layout::load(&layout_path).unwrap();
+        assert!(
+            !migrated_layout.instances[0]
+                .settings
+                .contains_key("firstWeekStart")
+        );
+        assert_eq!(migrated_layout.instances[0].settings["theme"], "dark");
+
+        // An upgraded host retains private history and blocks old clients even after unlock.
+        let core = sandbox.0.join("teaching-data.json");
+        let mut saved = TeachingData::load_from_dir(&sandbox.0).unwrap();
+        saved.attendance.roster = parse_roster("01 虚构甲\n02 虚构乙").unwrap();
+        std::fs::write(&core, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let before = std::fs::read(&core).unwrap();
+        for edit in [
+            Op::SaveTerm {
+                expected_revision: 0,
+                term: crate::data_core::TermConfig::default(),
+            },
+            Op::SaveScheduleCore {
+                expected_revision: 0,
+                op: crate::data_core::ScheduleCoreOp::RenameProfile {
+                    profile_id: "default".into(),
+                    name: "Test".into(),
+                },
+            },
+            Op::SaveDuty {
+                confirmation_sources: None,
+                expected_revision: 0,
+                duty: crate::data_core::DutyConfig::default(),
+            },
+            Op::RecordDutySkip {
+                expected_revision: 0,
+                record: crate::data_core::DutySkipRecord::default(),
+            },
+            Op::SaveAttendance {
+                expected_revision: 0,
+                edit: crate::data_core::AttendanceEdit::SetConfig {
+                    expected_count: 40,
+                    roster: vec![],
+                },
+            },
+            Op::SaveAnnouncement {
+                expected_revision: 0,
+                announcement: crate::data_core::AnnouncementConfig::default(),
+            },
+            Op::SaveDutyPlan {
+                expected_plan: 0,
+                duty: Default::default(),
+                changes: vec![],
+                clear_from: None,
+                removed_overrides: Default::default(),
+            },
+            Op::DutyDay {
+                guard: DutyGuard::current(&saved, &crate::schedule_manager::today()),
+                edit: DutyDayEdit::Skip {
+                    student_id: "01".into(),
+                },
+                confirmation: Some("legacy".into()),
+            },
+        ] {
+            assert!(request(edit, active).unwrap_err().contains("本地记录只读"));
+        }
+        assert_eq!(before, std::fs::read(&core).unwrap());
+        // Exercise the actual embedded archive under the same authority as registration.
+        let suite = paths::packages_dir().join(TEACHING_PACKAGE);
+        let ensure = crate::runtime::ensure_official_suite;
+        assert!(ensure(old.unwrap()).is_err());
+        assert!(!suite.exists());
+        assert!(ensure(active.unwrap()).unwrap());
+        let manifest = suite.join("vitrine.json");
+        let mut old_manifest: Value =
+            serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+        old_manifest["version"] = json!("0.5.1");
+        std::fs::write(&manifest, serde_json::to_vec(&old_manifest).unwrap()).unwrap();
+        let old_pkg = package::open_dir(&suite).unwrap();
+        let js = old_pkg.resolve(&old_pkg.widget("attendance").unwrap().entry);
+        std::fs::write(&js, "// legacy card without keypad").unwrap();
+        assert!(ensure(active.unwrap()).unwrap());
+        let updated = package::open_dir(&suite).unwrap();
+        assert_eq!(updated.manifest.version, crate::brand::VERSION);
+        assert!(updated.widget("attendance").unwrap().interactive);
+        assert!(std::fs::read_to_string(&js).unwrap().contains("_rollCall"));
+        assert!(!ensure(active.unwrap()).unwrap());
+        // Phase 10–13 classroom packs had an interactive single-period
+        // roll call at 0.6.0. They too must upgrade after unlock.
+        old_manifest["version"] = json!("0.6.0");
+        std::fs::write(&manifest, serde_json::to_vec(&old_manifest).unwrap()).unwrap();
+        std::fs::write(&js, "// legacy _rollCall").unwrap();
+        assert!(ensure(active.unwrap()).unwrap());
+        assert!(std::fs::read_to_string(&js).unwrap().contains("allDay"));
+        old_manifest["version"] = json!("0.6.1");
+        std::fs::write(&manifest, serde_json::to_vec(&old_manifest).unwrap()).unwrap();
+        std::fs::write(&js, "// legacy attendance").unwrap();
+        assert!(ensure(active.unwrap()).unwrap());
+        assert!(
+            std::fs::read_to_string(&js)
+                .unwrap()
+                .contains("previewName")
+        );
+        request(Op::Lock, None).unwrap();
+        assert_eq!(before, std::fs::read(&core).unwrap());
     }
 }

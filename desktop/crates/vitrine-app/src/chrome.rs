@@ -5,12 +5,18 @@
 //! as in Settings or File Explorer.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+};
 use windows::core::BOOL;
 
 /// First Windows 11 build with `DWMWA_SYSTEMBACKDROP_TYPE` (22H2).
@@ -126,6 +132,54 @@ pub fn apply(window: &slint::Window, kind: Kind, dark: bool, mica: bool) {
     }
 }
 
+/// Computes the outer `(x, y, w, h)` that centers a window inside `work` and
+/// clamps oversized windows so neither the title bar nor bottom controls clip
+/// behind the taskbar.
+pub(crate) fn center_rect_in_work_area(
+    outer_w: i32,
+    outer_h: i32,
+    work: RECT,
+) -> (i32, i32, i32, i32) {
+    let work_w = (work.right - work.left).max(1);
+    let work_h = (work.bottom - work.top).max(1);
+    let w = outer_w.max(1).min(work_w);
+    let h = outer_h.max(1).min(work_h);
+    let x = work.left + ((work_w - w) / 2).max(0);
+    let y = work.top + ((work_h - h) / 2).max(0);
+    (x, y, w, h)
+}
+
+/// Centers the native window inside its monitor's work area (`rcWork`),
+/// clamping dimensions if needed so title bar and bottom buttons stay visible.
+pub fn center_in_work_area(window: &slint::Window) {
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    unsafe {
+        let mut win_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut win_rect).is_err() {
+            return;
+        }
+        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            return;
+        }
+        let outer_w = win_rect.right - win_rect.left;
+        let outer_h = win_rect.bottom - win_rect.top;
+        let (x, y, w, h) = center_rect_in_work_area(outer_w, outer_h, mi.rcWork);
+        let flags = if w == outer_w && h == outer_h {
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE
+        } else {
+            SWP_NOZORDER | SWP_NOACTIVATE
+        };
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, flags);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +195,44 @@ mod tests {
     #[test]
     fn reads_the_running_build() {
         assert!(windows_build().is_some_and(|b| b >= 10240));
+    }
+
+    #[test]
+    fn centers_and_clamps_within_work_area_across_dpis() {
+        // 1920x1080 @ 150% DPI with bottom taskbar (work 1920x1008)
+        let work_150 = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1008,
+        };
+        let (x, y, w, h) = center_rect_in_work_area(1382, 916, work_150);
+        assert_eq!((w, h), (1382, 916));
+        assert!(x >= work_150.left && x + w <= work_150.right);
+        assert!(y >= work_150.top && y + h <= work_150.bottom);
+
+        // 1920x1080 @ 200% DPI with top taskbar (work top=96, bottom=1080)
+        let work_top_tb = RECT {
+            left: 0,
+            top: 96,
+            right: 1920,
+            bottom: 1080,
+        };
+        let (x, y, w, h) = center_rect_in_work_area(1500, 1020, work_top_tb);
+        assert_eq!((w, h), (1500, 984));
+        assert_eq!(y, 96);
+        assert!(x >= 0 && y + h <= work_top_tb.bottom);
+
+        // 1920x1080 @ 100% DPI with left taskbar (work left=72)
+        let work_left_tb = RECT {
+            left: 72,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        let (x, y, w, h) = center_rect_in_work_area(996, 720, work_left_tb);
+        assert_eq!((w, h), (996, 720));
+        assert!(x >= work_left_tb.left && x + w <= work_left_tb.right);
+        assert!(y >= 0 && y + h <= work_left_tb.bottom);
     }
 }

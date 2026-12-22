@@ -1,0 +1,39 @@
+{
+  "name": "classwidget-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "types": "openapi-typescript ../contracts/phase10/openapi.json -o src/contract.d.ts",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "test:browser": "node scripts/browser-test.mjs",
+    "test:rules": "node scripts/rules-browser-test.mjs",
+    "test:captains": "node scripts/captain-browser-test.mjs",
+    "test:platform": "node scripts/platform-browser-test.mjs",
+    "test:formal-transport": "node scripts/platform-browser-test.mjs --formal",
+    "test:attendance": "node scripts/attendance-browser-test.mjs",
+    "test:announcements": "node scripts/announcements-browser-test.mjs",
+    "test:calendar": "node scripts/calendar-browser-test.mjs",
+    "test:timetable": "node scripts/timetable-browser-test.mjs",
+    "test:sqlite": "node scripts/campus-browser-smoke.mjs --sqlite",
+    "test:campus": "node scripts/campus-browser-smoke.mjs"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@tanstack/react-query": "^5.108.7",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "openapi-typescript": "^7.13.0",
+    "playwright": "^1.66.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

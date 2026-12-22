@@ -79,6 +79,7 @@ impl PointerEvent {
 /// An interactive widget area in screen pixels.
 #[derive(Clone, Copy, Debug)]
 pub struct Target {
+    pub window: isize,
     pub key: u32,
     pub rect: RECT,
 }
@@ -160,18 +161,22 @@ fn route(shared: &Shared, pt: POINT) -> Option<u32> {
     if state.suspended {
         return None;
     }
-    let key = state.targets.iter().find(|t| contains(&t.rect, pt))?.key;
+    let target = *state.targets.iter().find(|t| contains(&t.rect, pt))?;
     if state.icons.hit(pt) {
         return None;
     }
     drop(state);
     // Only when the desktop itself is under the pointer (no app window in front).
     let top = unsafe { WindowFromPoint(pt) };
+    // On some Explorer layers the actual widget is returned instead of its desktop parent.
+    if target.window != 0 && top.0 as isize == target.window {
+        return Some(target.key);
+    }
     matches!(
         class_name(top).as_str(),
         "SysListView32" | "SHELLDLL_DefView" | "WorkerW" | "Progman"
     )
-    .then_some(key)
+    .then_some(target.key)
 }
 
 fn post(shared: &Shared, ev: PointerEvent) {

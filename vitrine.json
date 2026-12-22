@@ -1,50 +1,106 @@
 {
-  "id": "dev.classwidget.school-calendar",
-  "name": "ClassWidget School Calendar",
-  "version": "0.2.2",
+  "id": "dev.classwidget.teaching",
+  "name": "ClassWidget 教学组件",
+  "version": "0.7.1",
   "author": "ClassWidget",
-  "description": "简洁的教学周历与学期周数进度",
+  "description": "面向教室大屏的统一教学组件套件：教学周历、倒计时、课程表、值日、考勤与班级公告",
   "minEngine": "2.0.0",
+  "icon": "assets/icon.png",
   "widgets": [
     {
       "id": "school-calendar",
       "name": "教学周历",
-      "description": "今天、教学周与学期进度。教学周由教师手动设置。",
+      "description": "显示今天、教学周和学期进度，跟随班级教学日历。",
       "entry": "src/school-calendar/index.tsx",
       "settings": "src/school-calendar/settings.json",
-      "preview": "assets/preview.png",
+      "preview": "assets/previews/school-calendar.png",
       "size": {
-        "default": [
-          4,
-          2
-        ],
-        "min": [
-          2,
-          2
-        ],
-        "max": [
-          4,
-          4
-        ]
+        "default": [4, 2],
+        "min": [2, 2],
+        "max": [8, 6]
       },
-      "variants": [
-        [
-          2,
-          2
-        ],
-        [
-          4,
-          2
-        ],
-        [
-          2,
-          3
-        ],
-        [
-          4,
-          4
-        ]
-      ],
+      "variants": [[2, 2], [4, 2], [2, 3], [4, 4]],
+      "interactive": false,
+      "permissions": []
+    },
+    {
+      "id": "countdown",
+      "name": "倒计时",
+      "description": "每张卡片可在「组件设置」关联一个已发布的班级事件。",
+      "entry": "src/countdown/index.tsx",
+      "settings": "src/countdown/settings.json",
+      "preview": "assets/previews/countdown.png",
+      "size": {
+        "default": [4, 2],
+        "min": [2, 2],
+        "max": [10, 6]
+      },
+      "variants": [[2, 2], [4, 2], [4, 4], [6, 4]],
+      "interactive": false,
+      "permissions": []
+    },
+    {
+      "id": "schedule",
+      "name": "课程表",
+      "description": "今日课程、上课状态与下一节。支持统一学期、调休与临时调课。",
+      "entry": "src/schedule/index.tsx",
+      "settings": "src/schedule/settings.json",
+      "preview": "assets/previews/schedule.png",
+      "size": {
+        "default": [6, 14],
+        "min": [2, 2],
+        "max": [12, 18]
+      },
+      "variants": [[2, 2], [4, 2], [4, 8], [6, 14], [8, 18]],
+      "interactive": false,
+      "permissions": []
+    },
+    {
+      "id": "duty",
+      "name": "值日",
+      "description": "今日值日分组、分工与下次轮换安排。",
+      "entry": "src/duty/index.tsx",
+      "settings": "src/duty/settings.json",
+      "preview": "assets/previews/duty.png",
+      "size": {
+        "default": [4, 2],
+        "min": [2, 2],
+        "max": [16, 14]
+      },
+      "variants": [[2, 2], [4, 2], [4, 4], [6, 4], [6, 6]],
+      "interactive": true,
+      "permissions": []
+    },
+    {
+      "id": "attendance",
+      "name": "考勤",
+      "description": "分别显示上午和下午的请假、迟到与实到人数。由班主任在 Studio 启用。",
+      "entry": "src/attendance/index.tsx",
+      "settings": "src/attendance/settings.json",
+      "preview": "assets/previews/attendance.png",
+      "size": {
+        "default": [4, 2],
+        "min": [2, 2],
+        "max": [16, 14]
+      },
+      "variants": [[2, 2], [4, 2], [4, 4], [6, 2], [6, 4]],
+      "interactive": true,
+      "permissions": []
+    },
+    {
+      "id": "announcement",
+      "name": "班级公告",
+      "description": "置顶通知与有效期内的班级公告展示。",
+      "entry": "src/announcement/index.tsx",
+      "settings": "src/announcement/settings.json",
+      "preview": "assets/previews/announcement.png",
+      "size": {
+        "default": [4, 3],
+        "min": [2, 2],
+        "max": [18, 14]
+      },
+      "variants": [[2, 2], [4, 2], [4, 3], [6, 2], [6, 4], [8, 4]],
+      "interactive": false,
       "permissions": []
     }
   ]

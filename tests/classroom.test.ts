@@ -15,11 +15,15 @@ test("all semantic materials preserve text contrast in both themes", () => {
    const a=lum(back),b=lum(parse(color).slice(0,3));
    assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5, `${role}/${dark}/${material}/${color}`);
   }
+  const chipBg=blend(p.chipAccentBg,bg), chipFg=parse(p.chipAccentFg).slice(0,3);
+  const ca=lum(chipBg), cb=lum(chipFg);
+  assert.ok((Math.max(ca,cb)+.05)/(Math.min(ca,cb)+.05)>=4.5, `chip ${role}/${dark}/${material}`);
+  assert.notEqual(p.chipAccentBg, p.track, `chip distinct from track ${role}/${dark}/${material}`);
  }
 });
 
 test("actual widget bundles keep displayed text at least 20 DIP at supported sizes", async () => {
- for(const path of ["../dist/widgets/school-calendar/index.js","../countdown/dist/widgets/countdown/index.js","../schedule/dist/widgets/schedule/index.js"]) {
+ for(const path of ["../dist/widgets/school-calendar/index.js","../dist/widgets/countdown/index.js","../dist/widgets/schedule/index.js","../dist/widgets/duty/index.js","../dist/widgets/attendance/index.js","../dist/widgets/announcement/index.js"]) {
   const bundle=readFileSync(new URL(path,import.meta.url),"utf8");
   for(const size of [{width:136,height:136},{width:280,height:136},{width:424,height:568}]) {
    const h=await hostInstance(bundle,{eventName:"测试活动",targetDate:"2027-06-26"},size);

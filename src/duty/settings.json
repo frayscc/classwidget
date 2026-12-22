@@ -1,0 +1,78 @@
+[
+  {
+    "title": "显示设置",
+    "settings": {
+      "displayMode": {
+        "type": "string",
+        "label": "展示模式",
+        "description": "今日值日模式下解锁后点姓名可指定今日组长，点空白处登记逃值日；也可切换为逃值日榜。",
+        "default": "today",
+        "options": [
+          { "value": "today", "label": "今日值日" },
+          { "value": "skip_rank", "label": "逃值日榜" }
+        ]
+      },
+      "showGroup": {
+        "type": "boolean",
+        "label": "显示值日组别",
+        "default": true
+      },
+      "showRoles": {
+        "type": "boolean",
+        "label": "显示值日分工",
+        "default": true,
+        "description": "大尺寸卡片按分工行展示；关闭时只显示值日名单。"
+      },
+      "showLeaderCounts": {
+        "type": "boolean",
+        "label": "显示本轮组长次数",
+        "default": true
+      },
+      "showNext": {
+        "type": "boolean",
+        "label": "显示下次安排",
+        "default": true
+      }
+    }
+  },
+  {
+    "title": "视觉设置",
+    "settings": {
+      "theme": {
+        "type": "string",
+        "label": "主题",
+        "default": "auto",
+        "options": [
+          { "value": "auto", "label": "自动 · 跟随 Windows" },
+          { "value": "light", "label": "浅色" },
+          { "value": "dark", "label": "深色" }
+        ]
+      },
+      "material": {
+        "type": "string",
+        "label": "背景材质",
+        "default": "neutral",
+        "options": [
+          { "value": "neutral", "label": "Apple Neutral · 中性" },
+          { "value": "tinted", "label": "Tinted · 淡彩" },
+          { "value": "colorful", "label": "Apple Colorful · 彩色" }
+        ]
+      },
+      "color": {
+        "type": "string",
+        "label": "强调色",
+        "default": "orange",
+        "options": [
+          { "value": "red", "label": "红色" },
+          { "value": "blue", "label": "蓝色" },
+          { "value": "orange", "label": "橙色" },
+          { "value": "indigo", "label": "靛蓝" },
+          { "value": "purple", "label": "紫色" },
+          { "value": "teal", "label": "青色" },
+          { "value": "green", "label": "绿色" },
+          { "value": "pink", "label": "粉色" }
+        ]
+      }
+    }
+  }
+]

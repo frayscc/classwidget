@@ -1,0 +1,61 @@
+name: ClassWidget Docker Hub pilot
+on:
+  push:
+    branches: [codex/pilot-20261221-1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: classwidget-pilot-20261221-1
+  cancel-in-progress: false
+
+jobs:
+  images:
+    if: github.repository == 'frayscc/classwidget' && github.ref == 'refs/heads/codex/pilot-20261221-1' && (github.event_name == 'workflow_dispatch' || github.event.created)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PILOT: pilot-20261221.1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify new public tags
+        run: |
+          set -euo pipefail
+          for part in server studio; do
+            url="https://hub.docker.com/v2/repositories/frayscc/classwidget-$part/tags/$PILOT/"
+            code=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$url")
+            [[ $code == 404 ]] || { echo "Refusing to replace $part tag (HTTP $code)"; exit 1; }
+          done
+      - name: Build both images for Linux amd64
+        run: |
+          set -euo pipefail
+          docker buildx build --load --provenance=false --platform linux/amd64 -f server/Dockerfile -t "frayscc/classwidget-server:$PILOT" .
+          docker buildx build --load --provenance=false --platform linux/amd64 -f deploy/Dockerfile.studio-source -t "frayscc/classwidget-studio:$PILOT" .
+      - name: Check packaged runtime and Studio
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint sh "frayscc/classwidget-server:$PILOT" -ec '
+            test -s dist/main.js && test -s dist/cli.js && test ! -e dist/main.js.map
+            node --check dist/main.js
+            node --check dist/cli.js'
+          docker run --rm --network none -e CW_HOST=studio.example.invalid -e CW_NPM_IP=192.0.2.1 --entrypoint sh "frayscc/classwidget-studio:$PILOT" -ec '
+            test -s /srv/studio/index.html && sh -n /etc/caddy/classwidget.sh
+            caddy validate --config /etc/caddy/classwidget.Caddyfile --adapter caddyfile'
+      - name: Publish pilot tags
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$DOCKERHUB_TOKEN" || { echo 'Missing DOCKERHUB_TOKEN'; exit 1; }
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u frayscc --password-stdin
+          unset DOCKERHUB_TOKEN
+          trap 'docker logout >/dev/null' EXIT
+          for part in server studio; do
+            img="frayscc/classwidget-$part:$PILOT"
+            docker push "$img"
+            docker buildx imagetools inspect "$img" >> "$GITHUB_STEP_SUMMARY"
+          done

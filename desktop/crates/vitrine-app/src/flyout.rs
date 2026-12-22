@@ -575,6 +575,9 @@ impl Menu<'_> {
         });
         let i = self.panels.len() - 1;
         self.paint(i);
+        if crate::campus::banner::isolated_windows() {
+            return Ok(());
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             if root {

@@ -1,6 +1,19 @@
 fn main() {
+    let pack = "../../../teaching-0.7.1.vitrine";
+    if !std::path::Path::new(pack).is_file() {
+        let status = std::process::Command::new("node")
+            .current_dir("../../..")
+            .arg("scripts/pack-teaching.mjs")
+            .status()
+            .expect("Node is required to pack the teaching suite");
+        assert!(
+            status.success(),
+            "Run npm ci and npm run pack before building"
+        );
+    }
+    println!("cargo:rerun-if-changed={pack}");
     println!("cargo:rerun-if-changed=schedule-model.mjs");
-    println!("cargo:rerun-if-changed=../../../schedule/src");
+    println!("cargo:rerun-if-changed=../../../src/schedule");
     let status = std::process::Command::new("node")
         .args(["schedule-model.mjs", &std::env::var("OUT_DIR").unwrap()])
         .status()

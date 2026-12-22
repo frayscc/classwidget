@@ -1,0 +1,101 @@
+{
+  "baseline": {
+    "classes": 4,
+    "studentsPerClass": 49,
+    "terms": 2,
+    "schoolDays": 200,
+    "requestMs": {
+      "exchange": {
+        "n": 4,
+        "p50": 804,
+        "p95": 885,
+        "max": 885
+      },
+      "display": {
+        "n": 20,
+        "p50": 535,
+        "p95": 1555,
+        "max": 1752
+      },
+      "attendance": {
+        "n": 20,
+        "p50": 907,
+        "p95": 1187,
+        "max": 1315
+      },
+      "duty": {
+        "n": 20,
+        "p50": 946,
+        "p95": 1521,
+        "max": 1529
+      }
+    },
+    "nodeMaxRssMiB": 451
+  },
+  "after": {
+    "classes": 4,
+    "studentsPerClass": 49,
+    "terms": 2,
+    "schoolDays": 200,
+    "requestMs": {
+      "exchange": {
+        "n": 4,
+        "p50": 6,
+        "p95": 17,
+        "max": 17
+      },
+      "display": {
+        "n": 20,
+        "p50": 52,
+        "p95": 129,
+        "max": 193
+      },
+      "attendance": {
+        "n": 20,
+        "p50": 41,
+        "p95": 65,
+        "max": 65
+      },
+      "duty": {
+        "n": 20,
+        "p50": 29,
+        "p95": 64,
+        "max": 68
+      }
+    },
+    "nodeMaxRssMiB": 319
+  },
+  "repeat": {
+    "classes": 4,
+    "studentsPerClass": 49,
+    "terms": 2,
+    "schoolDays": 200,
+    "requestMs": {
+      "exchange": {
+        "n": 4,
+        "p50": 8,
+        "p95": 15,
+        "max": 15
+      },
+      "display": {
+        "n": 20,
+        "p50": 64,
+        "p95": 142,
+        "max": 186
+      },
+      "attendance": {
+        "n": 20,
+        "p50": 52,
+        "p95": 102,
+        "max": 105
+      },
+      "duty": {
+        "n": 20,
+        "p50": 32,
+        "p95": 50,
+        "max": 112
+      }
+    },
+    "nodeMaxRssMiB": 270
+  }
+}

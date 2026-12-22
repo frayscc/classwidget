@@ -4,5 +4,5 @@
     "jsx": "preserve", "jsxImportSource": "@vitrine/sdk",
     "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true
   },
-  "include": ["src", "shared", "countdown/src", "schedule/src", "schedule/editor/*.ts"]
+  "include": ["src", "shared", "schedule/editor/*.ts"]
 }

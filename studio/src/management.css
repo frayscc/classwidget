@@ -1,0 +1,175 @@
+textarea {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+  resize: vertical;
+}
+.login-page {
+  width: min(460px, 100% - 32px);
+  margin: 0 auto;
+  padding: 18px 0;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  grid-template-columns: minmax(0, 1fr);
+}
+.login-page h1 {
+  margin: 20px 0 13px;
+}
+.login-page .field {
+  margin: 13px 0;
+}
+.login-page .btn.primary {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 42px;
+}
+.login-page .error,
+.login-page .access-success,
+.login-page .brand + p {
+  margin: 14px 0 4px;
+  overflow-wrap: anywhere;
+}
+.login-page .access-success {
+  color: var(--green);
+}
+.access-school {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 10px;
+  background: var(--ice);
+  padding: 9px 14px;
+  overflow-wrap: anywhere;
+}
+.access-school .art {
+  flex: none;
+  width: 52px;
+}
+.access-school strong {
+  font-size: 16px;
+}
+.access-note {
+  margin-top: -6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.management h2 {
+  margin-bottom: 10px;
+}
+.management-tools,
+.today-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 9px 0;
+}
+.management-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+}
+.management-tools select,
+.management-tools input {
+  max-width: 220px;
+}
+.management-tools button[aria-pressed='true'] {
+  background: var(--ice);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.table-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+}
+.table-scroll :is(th, td) {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.table-scroll thead th {
+  background: var(--ice);
+  color: var(--blue);
+  white-space: nowrap;
+}
+.table-scroll input:not([type='checkbox']) {
+  width: min(100%, 220px);
+}
+.table-scroll select {
+  max-width: 290px;
+}
+.roster-table {
+  max-height: 52vh;
+  overflow: auto;
+}
+.roster-table thead {
+  position: sticky;
+  top: 0;
+}
+.management input[type='checkbox'] {
+  min-height: auto;
+  accent-color: #075bc8;
+}
+.calendar-exception {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.today-actions {
+  margin-bottom: 0;
+  gap: 5px;
+}
+.duty-options {
+  justify-content: flex-start;
+  margin: 5px 0;
+}
+.note {
+  color: var(--sub);
+  margin-block: 8px;
+}
+@media (max-width: 1250px) {
+  .top {
+    gap: 6px;
+  }
+  .top nav {
+    gap: 0;
+  }
+  .top nav button {
+    padding-inline: 6px;
+  }
+  .top-actions {
+    gap: 5px;
+  }
+}
+@media (max-width: 1060px) {
+  .top-actions .role {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .top nav button {
+    font-size: 13px;
+  }
+  .top nav button svg {
+    display: none;
+  }
+}
+
+.bulk-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 4px 12px;
+  max-height: 45vh;
+  overflow: auto;
+}
+.bulk-roster input {
+  min-height: auto;
+}

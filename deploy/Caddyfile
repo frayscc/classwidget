@@ -1,0 +1,30 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://{$CW_HOST} {
+	tls /run/secrets/tls_cert /run/secrets/tls_key
+	@outside not remote_ip {$CW_LAN_CIDRS}
+	route {
+		respond @outside 403
+		header {
+			X-Content-Type-Options nosniff
+			Referrer-Policy same-origin
+			X-Frame-Options DENY
+			-Server
+		}
+		handle /api/v1/* {
+			reverse_proxy server:4100 {
+				header_up X-CW-Client-IP {remote_host}
+			}
+		}
+		handle {
+			root * /srv/studio
+			@missing not file /index.html
+			respond @missing "Studio bundle unavailable" 503
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}

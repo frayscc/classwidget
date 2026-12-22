@@ -1,0 +1,32 @@
+{
+    admin off
+    auto_https off
+}
+
+:8080 {
+    @invalidPeer not remote_ip {$CW_NPM_IP}
+    @invalidHost not host {$CW_HOST}
+    @insecure not header X-Forwarded-Proto https
+    route {
+        respond @invalidPeer 403
+        respond @invalidHost 421
+        respond @insecure 403
+        header {
+            X-Content-Type-Options nosniff
+            Referrer-Policy same-origin
+            X-Frame-Options DENY
+            -Server
+        }
+        handle /api/v1/* {
+            reverse_proxy cw-pilot-api:4100 {
+                header_up X-CW-Client-IP {http.request.header.X-Real-IP}
+                header_up X-Forwarded-Proto https
+            }
+        }
+        handle {
+            root * /srv/studio
+            try_files {path} /index.html
+            file_server
+        }
+    }
+}

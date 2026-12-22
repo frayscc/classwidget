@@ -1,0 +1,34 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,readdir,rm,writeFile} from "node:fs/promises";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {DailyBackups} from "../dist/daily-backups.js";
+import {SqliteStore} from "../dist/sqlite.js";
+
+test("school midnight, retention, restart, standalone restore and failed backup retry",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"cw-daily-"));
+  const dir=join(root,"backups");
+  const db=new SqliteStore(join(root,"classwidget.db"),"test");
+  t.after(async()=>{await db.close();await rm(root,{recursive:true,force:true});});
+  db.bootstrap("School","Asia/Shanghai",{teacherId:"t",schoolAdmin:true,username:"admin",password:"hash",active:true});
+  const task=new DailyBackups(root,db);
+  const first=Date.parse("2026-12-10T15:59:59Z");
+  await Promise.all([task.check(first),task.check(first)]);
+  await writeFile(join(dir,"preupgrade-preserve.db"),"fixture");
+  const second=first+1000;
+  await task.check(second);
+  assert.equal((await readdir(dir)).length,3);
+  for(let i=1;i<=6;i++)await task.check(second+i*86400000);
+  const files=await readdir(dir);
+  assert.equal(files.length,8);
+  assert.ok(files.includes("preupgrade-preserve.db")&&!files.includes("daily-2026-12-10.db"));
+  const latest=new SqliteStore(join(dir,"daily-2026-12-17.db"),"test");
+  assert.equal(latest.school().name,"School");await latest.close();
+  let attempts=0;
+  const restart=new DailyBackups(root,{backup(){if(++attempts===1)throw Error("test");return db.backup();}});
+  await restart.check(second+6*86400000);assert.equal(attempts,0);
+  await assert.rejects(restart.check(second+7*86400000));
+  assert.ok((await readdir(dir)).includes("daily-2026-12-11.db"));
+  await restart.check(second+7*86400000);assert.equal(attempts,2);
+});

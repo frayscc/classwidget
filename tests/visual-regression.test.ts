@@ -19,7 +19,7 @@ test("V2 glass secondary text meets 4.5:1 over black and white wallpaper", () =>
 });
 
 test("small Schedule shows the current subject during the final lesson", async () => {
-  const bundle = readFileSync(new URL("../schedule/dist/widgets/schedule/index.js", import.meta.url), "utf8");
+  const bundle = readFileSync(new URL("../dist/widgets/schedule/index.js", import.meta.url), "utf8");
   const host = await hostInstance(bundle, { firstWeekStart: "2026-08-31" }, { width: 136, height: 136 }, { time: new Date(2026, 11, 7, 15, 0).getTime() });
   assert.match(host.text(), /当前课.*班会/);
   assert.doesNotMatch(host.text(), /下一节课/);
@@ -28,7 +28,7 @@ test("small Schedule shows the current subject during the final lesson", async (
 
 
 test("small Schedule keeps invalid configuration readable without a lesson", async () => {
-  const bundle = readFileSync(new URL("../schedule/dist/widgets/schedule/index.js", import.meta.url), "utf8");
+  const bundle = readFileSync(new URL("../dist/widgets/schedule/index.js", import.meta.url), "utf8");
   const host = await hostInstance(bundle, { dataJson: "invalid" }, { width: 136, height: 136 });
   assert.match(host.text(), /配置无效/);
   assert.deepEqual(host.errors, []);

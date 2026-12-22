@@ -1,5 +1,5 @@
-import { sampleData } from "../src/defaults.ts";
-import { parseData } from "../src/parse.ts";
+import { sampleData } from "../../src/schedule/defaults.ts";
+import { parseData } from "../../src/schedule/parse.ts";
 import { palettes, tokens } from "../../shared/design-tokens";
 const $ = (id: string) => document.getElementById(id)!;
 let data = structuredClone(sampleData), parity: "odd" | "even" = "odd", day = "1", selectedDate = "";

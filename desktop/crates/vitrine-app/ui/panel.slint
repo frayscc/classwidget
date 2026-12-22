@@ -8,6 +8,9 @@ export global ManagementTokens {
     out property <bool> dark: Palette.foreground == #ffffff;
     out property <color> blue: dark ? #91C4FF : #075BC8;
     out property <color> red: dark ? #FFACB5 : #B92231;
+    out property <color> orange: dark ? #FFD09A : #924D00;
+    out property <color> green: dark ? #9AE5B1 : #166638;
+    out property <color> purple: dark ? #E6B4FF : #8334A7;
     out property <length> body: 14px;
     out property <length> title: 22px;
     out property <length> page-inset: 28px;
@@ -20,6 +23,104 @@ export struct CourseRow { number: string, start: string, end: string, cells: [Co
 
 export struct CopyRow { name: string, created: string }
 export struct MakeUpRow { key: int, date: string, number: int, weekday: int, parity: int, legacy: string }
+
+export struct DutyBoardMember { key: string, id: string, name: string, detail: string, selected: bool, dim: bool, matched: bool }
+export struct DutyBoardGroup { id: string, name: string, binding: string, leader: string, members: [DutyBoardMember] }
+export struct DutyBoardOption { label: string, selected: bool }
+export struct DutyTimelineRow { date: string, day: string, label: string, group: string }
+export struct DutyFactRow { date: string, group: string, category: string, name: string, detail: string, key: string, revocable: bool }
+export struct DutyStatRow { id: string, name: string, days: int, people: int, substitute: int, skips: int }
+
+export struct DutyGroupMember { name: string, count: int }
+export struct DutyGroupItem { id: string, name: string, summary: string, members: [DutyGroupMember] }
+export struct DutySlotItem { area: string, members: string }
+export struct DutyOverrideItem { date: string, summary: string, note: string }
+export struct DutySkipItem { raw-index: int, id: string, date: string, name: string, group-name: string, note: string }
+export struct DutyStudentPickItem { id: string, name: string, label: string, other-group: string, selected: bool }
+export struct AttendanceRecordItem { name: string, status: int, note: string }
+export struct AttendanceHistoryDayItem { date: string, summary: string, abnormal: int, selected: bool }
+export struct AttendanceRankItem { name: string, count: int }
+export struct AnnouncementListItem { id: string, title: string, summary: string, status: string, date-range: string, pinned: bool, priority: int, active: bool }
+
+component DutyBoardTile inherits FocusScope {
+    in property <DutyBoardMember> member;
+    in property <bool> target-only;
+    in property <string> target-id;
+    in property <string> target-label;
+    in property <string> drag-source;
+    in property <length> drag-x;
+    in property <length> drag-y;
+    in property <length> clip-top;
+    in property <length> clip-bottom;
+    property <bool> drop-hover: drag-source != "" && target-id != drag-source
+        && drag-x >= self.absolute-position.x && drag-x < self.absolute-position.x + self.width
+        && drag-y >= max(clip-top, self.absolute-position.y)
+        && drag-y < min(clip-bottom, self.absolute-position.y + self.height);
+    private property <length> press-x;
+    private property <length> press-y;
+    private property <bool> did-drag;
+    callback activated;
+    callback drag-motion(string, length, length);
+    callback drag-end;
+    callback hover-target(string, bool);
+    changed drop-hover => { root.hover-target(root.target-id, root.drop-hover); }
+    height: 34px;
+    accessible-role: button;
+    accessible-label: target-only ? target-label : member.id + " " + member.name + " " + member.detail;
+    accessible-action-default => { root.activated(); }
+    key-pressed(e) => {
+        if (e.text == " " || e.text == Key.Return) { root.activated(); return accept; }
+        return reject;
+    }
+    Rectangle {
+        border-radius: ManagementTokens.radius;
+        border-width: root.drop-hover || root.member.matched || root.has-focus || root.target-only ? 1px : 0px;
+        border-color: root.drop-hover || root.has-focus || root.member.matched ? ManagementTokens.blue : Palette.foreground.with-alpha(0.20);
+        background: root.member.selected || root.drop-hover ? Palette.background.mix(ManagementTokens.blue, 0.82)
+            : tap.has-hover ? Palette.background.mix(Palette.foreground, 0.90)
+            : root.target-only ? transparent : Palette.background.mix(Palette.foreground, 0.95);
+        HorizontalLayout {
+            padding-left: 7px;
+            padding-right: 7px;
+            spacing: 5px;
+            if root.target-only: Text {
+                text: root.target-label; horizontal-alignment: center; vertical-alignment: center;
+                color: root.drop-hover ? ManagementTokens.blue : Palette.foreground.with-alpha(0.78);
+                font-size: 12px; overflow: elide;
+            }
+            if !root.target-only: HorizontalLayout {
+                spacing: 5px;
+                Text { text: root.member.id; width: root.member.id == "" ? 0px : 27px; font-size: 12px; vertical-alignment: center; overflow: elide; color: Palette.foreground.with-alpha(root.member.dim ? 0.40 : 0.70); }
+                Text { text: root.member.name; font-size: ManagementTokens.body; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; min-width: 22px; overflow: elide; color: Palette.foreground.with-alpha(root.member.dim ? 0.48 : 1.0); }
+                Text { text: root.member.detail; width: root.width > 142px ? 42px : 30px; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; color: Palette.foreground.with-alpha(root.member.dim ? 0.40 : 0.76); }
+            }
+        }
+        tap := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.focus();
+                    root.press-x = self.mouse-x;
+                    root.press-y = self.mouse-y;
+                    root.did-drag = false;
+                } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                    if (root.did-drag) { root.drag-end(); }
+                    else if (self.mouse-x >= 0px && self.mouse-x < self.width && self.mouse-y >= 0px && self.mouse-y < self.height) { root.activated(); }
+                } else if (e.kind == PointerEventKind.cancel && root.did-drag) {
+                    root.did-drag = false;
+                    root.hover-target("", false);
+                    root.drag-motion("", 0px, 0px);
+                }
+            }
+            moved => {
+                if (!root.target-only && self.pressed && (root.did-drag || abs(self.mouse-x - root.press-x) > 6px || abs(self.mouse-y - root.press-y) > 6px)) {
+                    root.did-drag = true;
+                    root.drag-motion(root.member.key, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+    }
+}
 
 component CourseDate inherits Rectangle {
     in property <string> text;
@@ -226,6 +327,10 @@ component PackAvatar inherits Rectangle {
 }
 
 // kind: 0 switch, 1 integer, 2 text, 3 choice, 4 decimal, 5 date
+export struct CountdownCard {
+    label: string, guard: string, selection: int,
+}
+
 export struct SettingRow {
     key: string,
     section: string,
@@ -353,7 +458,8 @@ component PreviewWell inherits Rectangle {
     in property <bool> light;
     property <bool> dark: Palette.foreground == #ffffff;
     border-radius: 6px;
-    background: root.light ? #f3f3f3 : #1f1f1f;
+    background: root.source.width == 0 ? ManagementTokens.blue.with-alpha(0.08) : root.light ? #f3f3f3 : #1f1f1f;
+    if root.source.width == 0: Glyph { text: "\u{E8A9}"; color: ManagementTokens.blue; font-size: 24px; }
     border-width: 1px;
     border-color: root.light || !root.dark ? #00000014 : #ffffff0d;
     clip: true;
@@ -445,6 +551,7 @@ component GalleryCard inherits ResultCard {
         spacing: 6px;
         PreviewWell {
             source: root.item.preview;
+            light: !ManagementTokens.dark;
             vertical-stretch: 1;
             StarButton {
                 x: parent.width - self.width - 6px;
@@ -485,6 +592,7 @@ component GalleryCard inherits ResultCard {
             width: 92px;
             inset: 4px;
             source: root.item.preview;
+            light: !ManagementTokens.dark;
         }
         VerticalLayout {
             alignment: center;
@@ -1089,8 +1197,8 @@ export component PanelWindow inherits Window {
     icon: @image-url("../../../assets/classwidget/classwidget-64.png");
     preferred-width: 980px;
     preferred-height: 680px;
-    min-width: 760px;
-    min-height: 590px;
+    min-width: 720px;
+    min-height: 460px;
     // Set from Rust before the window shows: Windows 11 22H2+ draws Mica under the title bar and
     // the transparent client area, so caption and navigation pane are one surface.
     in-out property <bool> mica;
@@ -1105,8 +1213,8 @@ export component PanelWindow inherits Window {
     default-font-size: 14px;
 
     // 0 widgets, 1 gallery, 2 packages, 3 general, 4 instance settings, 5 widget detail,
-    // 6 store, 7 store pack
-    in-out property <int> page: 0;
+    // 6 store, 7 store pack, 8 about, 11/12 local archives, 15 connection, 16 home.
+    in-out property <int> page: 16;
     in property <[InstanceRow]> instances;
     // The gallery: favourites, then a section per pack (see GallerySection).
     in property <[GallerySection]> sections;
@@ -1143,6 +1251,7 @@ export component PanelWindow inherits Window {
 
     in property <LibraryRow> detail;
     in property <image> detail-preview;
+    in property <bool> detail-teaching;
     in property <bool> detail-light;
     in property <bool> detail-busy;
     in property <[string]> detail-sizes;
@@ -1197,6 +1306,218 @@ export component PanelWindow inherits Window {
     in property <int> course-last;
     in property <string> course-first;
     in-out property <string> course-json;
+
+    callback term-action(string, int, string);
+    in property <bool> term-dirty;
+    in property <bool> term-invalid;
+    in property <string> term-summary;
+    in property <string> term-range;
+    in property <string> term-sync-info;
+    in property <string> term-first;
+    in property <int> term-first-number;
+    in property <int> term-today;
+    in property <int> term-last;
+    in property <int> term-fallback;
+    in property <string> term-end-label;
+    in property <string> term-message;
+
+    callback duty-action(string, int, string);
+    callback campus-action(string);
+    callback campus-link(string, string);
+    in property <[CountdownCard]> countdown-cards;
+    in property <[string]> countdown-names;
+    in property <[string]> countdown-ids;
+    in property <string> countdown-key;
+    in-out property <string> campus-address;
+    in-out property <string> campus-saved-address;
+    in-out property <string> campus-name : "教室电脑";
+    in-out property <bool> campus-bound;
+    in property <bool> campus-attendance;
+    in property <bool> campus-timetable;
+    in property <bool> campus-calendar;
+    in-out property <bool> campus-expanded;
+    in property <bool> campus-online;
+    in property <bool> settings-countdown;
+    in property <string> countdown-help;
+    in-out property <string> campus-offer;
+    in-out property <string> campus-code;
+    in-out property <string> campus-expires;
+    in-out property <bool> campus-busy;
+    in-out property <string> campus-mode: "正在读取班级信息";
+    in-out property <string> campus-last-sync;
+    // The old editor layouts are mounted only by compatibility test fixtures.
+    in property <bool> history-only: true;
+    in-out property <string> campus-connection;
+    in-out property <string> campus-state;
+    in-out property <string> campus-sync;
+    in-out property <string> campus-message;
+    in-out property <bool> campus-operation-missing;
+    in-out property <bool> campus-exit;
+
+    in property <bool> duty-dirty;
+    in property <bool> duty-invalid;
+    in property <[DutyBoardGroup]> duty-board-groups;
+    in property <[DutyBoardMember]> duty-board-unassigned;
+    in property <string> duty-board-total;
+    in property <string> duty-board-matches;
+    in property <string> duty-board-selected;
+    in property <bool> duty-board-assigned;
+    in property <bool> duty-board-can-add;
+    in property <bool> duty-board-can-undo;
+    in property <string> duty-board-dialog;
+    in property <string> duty-board-dialog-title;
+    in property <string> duty-board-dialog-body;
+    in property <string> duty-board-dialog-text;
+    in property <int> duty-board-dialog-index;
+    in property <[DutyBoardOption]> duty-board-dialog-options;
+    in property <[string]> duty-board-dialog-labels;
+    in property <int> duty-board-captain-index: -1;
+    private property <string> duty-drag-source;
+    private property <string> duty-drag-target;
+    private property <length> duty-drag-x;
+    private property <length> duty-drag-y;
+    function duty-move-pointer(source: string, x: length, y: length) {
+        root.duty-drag-source = source;
+        root.duty-drag-x = x;
+        root.duty-drag-y = y;
+    }
+    function duty-drop-pointer() {
+        if (root.duty-drag-source != "" && root.duty-drag-target != "") {
+            root.duty-action("board-drop", 0, root.duty-drag-source + "|" + root.duty-drag-target);
+        }
+        root.duty-drag-source = "";
+        root.duty-drag-target = "";
+    }
+    function duty-hover-target(id: string, active: bool) {
+        if (active) { root.duty-drag-target = id; }
+        else if (root.duty-drag-target == id) { root.duty-drag-target = ""; }
+    }
+    in property <string> duty-day-date;
+    in property <string> duty-day-heading;
+    in property <string> duty-day-group;
+    in property <string> duty-day-actual;
+    in property <string> duty-day-notice;
+    in property <string> duty-day-members;
+    in property <bool> duty-day-can-confirm;
+    in property <bool> duty-day-has-fact;
+    in property <[DutyTimelineRow]> duty-week-rows;
+    in property <[DutyTimelineRow]> duty-future-rows;
+    in property <[DutyFactRow]> duty-recent-rows;
+    in property <string> duty-day-dialog;
+    in property <string> duty-day-dialog-title;
+    in property <string> duty-day-dialog-body;
+    in property <[string]> duty-day-dialog-options;
+    in property <int> duty-day-dialog-index;
+    in property <[DutyFactRow]> duty-history-rows;
+    in property <[DutyStatRow]> duty-history-stats;
+    in property <[string]> duty-history-groups;
+    in property <int> duty-history-group-index;
+    in property <string> duty-history-from;
+    in property <string> duty-history-until;
+    in property <bool> duty-history-range-error;
+    in property <bool> duty-history-compare: true;
+    in property <int> duty-tab;
+    in property <bool> duty-standard;
+    in property <bool> duty-split;
+    in property <bool> duty-flexible;
+    in property <bool> duty-done;
+    in property <string> duty-leader;
+    in property <[string]> duty-members;
+    in property <[[string]]> duty-tag-rows;
+    in property <[string]> duty-history;
+    in property <[string]> students;
+    in-out property <string> roster-text;
+    in property <string> roster-message;
+    in property <int> duty-mode;
+    in property <int> duty-cycle;
+    in property <string> duty-start-date;
+    in property <int> duty-start-number;
+    in property <int> duty-today;
+    in property <bool> duty-skip-rest;
+    in property <int> duty-offset;
+    in property <string> duty-today-title;
+    in property <string> duty-today-meta;
+    in property <[DutySlotItem]> duty-today-slots;
+    in property <bool> duty-today-is-override;
+    in property <[DutyGroupItem]> duty-groups;
+    in property <int> duty-selected-group: -1;
+    in-out property <string> duty-edit-group-name;
+    in property <[DutySlotItem]> duty-edit-slots;
+    in property <[string]> duty-weekday-options;
+    in property <[int]> duty-weekday-groups;
+    in property <[DutyOverrideItem]> duty-overrides;
+    in-out property <int> duty-override-pick: 0;
+    in property <[DutySkipItem]> duty-skip-records;
+    in-out property <string> duty-json;
+    in property <string> duty-json-export;
+    in-out property <bool> duty-ai-open: false;
+    in property <string> duty-ai-prompt;
+    in property <string> duty-count-edit-name;
+    in property <int> duty-count-edit-value;
+    in property <bool> duty-batch-counts-open;
+    in property <bool> duty-picker-open;
+    in property <string> duty-picker-title;
+    in-out property <string> duty-picker-query;
+    in-out property <bool> duty-picker-hide-assigned;
+    in property <[DutyStudentPickItem]> duty-picker-items;
+    in property <int> duty-picker-selected-count;
+    in property <string> duty-message;
+    in property <string> duty-pending;
+
+    callback attendance-action(string, int, string);
+    in property <int> attendance-tab;
+    in property <bool> attendance-dirty;
+    in property <bool> attendance-invalid;
+    in property <string> attendance-date;
+    in property <int> attendance-expected;
+    in property <int> attendance-present;
+    in property <int> attendance-late;
+    in property <int> attendance-leave;
+    in property <int> attendance-absent;
+    in property <int> attendance-early;
+    in property <string> attendance-status-text;
+    in property <int> attendance-severity;
+    in property <[AttendanceRecordItem]> attendance-records;
+    in property <string> attendance-history-summary;
+    in-out property <bool> attendance-history-only-abnormal;
+    in property <int> attendance-history-today;
+    in property <int> attendance-history-jump-number;
+    in property <string> attendance-history-jump-text;
+    in property <[AttendanceHistoryDayItem]> attendance-history-days;
+    in property <string> attendance-history-selected-date;
+    in property <bool> attendance-history-has-record;
+    in property <int> attendance-history-expected;
+    in property <int> attendance-history-present;
+    in property <int> attendance-history-late;
+    in property <int> attendance-history-leave;
+    in property <int> attendance-history-absent;
+    in property <int> attendance-history-early;
+    in property <[AttendanceRecordItem]> attendance-history-entries;
+    in property <bool> attendance-history-dirty;
+    in property <bool> attendance-history-invalid;
+    in property <[AttendanceRankItem]> attendance-late-rank;
+    in property <[AttendanceRankItem]> attendance-leave-rank;
+    in property <string> attendance-message;
+
+    callback announcement-action(string, int, string);
+    in property <bool> announcement-dirty;
+    in property <bool> announcement-invalid;
+    in property <string> announcement-summary;
+    in property <[AnnouncementListItem]> announcement-items;
+    in property <int> announcement-selected: -1;
+    in property <bool> announcement-editing;
+    in-out property <string> announcement-edit-title;
+    in-out property <string> announcement-edit-body;
+    in-out property <bool> announcement-edit-pinned;
+    in-out property <int> announcement-edit-priority;
+    in property <string> announcement-edit-start;
+    in property <int> announcement-edit-start-number;
+    in property <string> announcement-edit-end;
+    in property <int> announcement-edit-end-number;
+    in property <int> announcement-today;
+    in property <string> announcement-pending;
+    in property <string> announcement-message;
+
     callback navigated();
     callback set-theme(int);
     callback security-change();
@@ -1281,6 +1602,20 @@ export component PanelWindow inherits Window {
     // Ctrl+F searches the current list; Esc clears the search.
     keys := FocusScope {
         key-pressed(event) => {
+            if (!root.history-only && root.page == 11 && event.modifiers.control && (event.text == "s" || event.text == "S")) {
+                root.duty-action("board-save", 0, ""); return accept;
+            }
+            if (!root.history-only && root.page == 11 && event.modifiers.control && (event.text == "z" || event.text == "Z")) {
+                root.duty-action("board-undo", 0, ""); return accept;
+            }
+            if (!root.history-only && root.page == 11 && event.text == Key.Escape && root.duty-day-dialog != "") {
+                root.duty-action("daily-cancel", 0, ""); return accept;
+            }
+            if (!root.history-only && root.page == 11 && event.text == Key.Escape
+                && (root.duty-board-dialog != "" || root.duty-board-selected != "" || root.duty-drag-source != "")) {
+                root.duty-drag-source = ""; root.duty-drag-target = "";
+                root.duty-action("board-cancel", 0, ""); return accept;
+            }
             if (event.modifiers.control && (event.text == "f" || event.text == "F")) {
                 if (root.page == 6 || root.page == 7) {
                     root.page = 6;
@@ -1292,6 +1627,18 @@ export component PanelWindow inherits Window {
                 return accept;
             }
             if (event.text == Key.Escape) {
+                if (root.duty-picker-open) {
+                    root.duty-action("picker-cancel", 0, "");
+                    return accept;
+                }
+                if (root.duty-batch-counts-open) {
+                    root.duty-action("close-batch-counts", 0, "");
+                    return accept;
+                }
+                if (root.duty-count-edit-name != "") {
+                    root.duty-action("close-count-editor", 0, "");
+                    return accept;
+                }
                 if ((root.page == 1 || root.page == 5) && root.filtered) {
                     root.clear-filters();
                     return accept;
@@ -1321,68 +1668,43 @@ export component PanelWindow inherits Window {
                         Image { source: @image-url("../../../assets/classwidget/classwidget-64.png"); width: 30px; height: 30px; }
                         Text { text: "ClassWidget"; font-size: 17px; font-weight: 600; vertical-alignment: center; }
                     }
-                    Caption { text: "桌面组件"; x: 14px; height: 26px; vertical-alignment: center; }
-                    NavItem {
-                        glyph: "\u{E8A9}";
-                        label: @tr("My widgets");
-                        selected: root.page == 0 || root.page == 4;
-                        clicked => { root.page = 0; }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 4px;
+                            alignment: start;
+                            NavItem {
+                                glyph: "\u{E80F}";
+                                label: "首页";
+                                selected: root.page == 16;
+                                clicked => { root.campus-action("home"); }
+                            }
+                            NavItem {
+                                glyph: "\u{E8A9}";
+                                label: @tr("Desktop widgets");
+                                selected: root.page == 0 || root.page == 1 || root.page == 2 || (root.page >= 4 && root.page <= 7);
+                                badge: root.store-updates;
+                                clicked => { root.page = 0; }
+                            }
+                            NavItem {
+                                glyph: "\u{E713}";
+                                label: @tr("General settings");
+                                selected: root.page == 3 || root.page == 8;
+                                clicked => { root.page = 3; }
+                            }
+                        }
                     }
-                    NavItem {
-                        glyph: "\u{E710}";
-                        label: @tr("Add widgets");
-                        selected: root.page == 1 || root.page == 5;
-                        clicked => { root.page = 1; }
-                    }
-                    NavItem {
-                        glyph: "\u{E719}";
-                        label: @tr("Store");
-                        selected: root.page == 6 || root.page == 7;
-                        badge: root.store-updates;
-                        clicked => { root.open-store(); }
-                    }
-                    NavItem {
-                        glyph: "\u{E7B8}";
-                        label: @tr("Packages");
-                        selected: root.page == 2;
-                        clicked => { root.page = 2; }
-                    }
-                    Rectangle { height: 12px; }
-                    Caption { text: "教学管理"; x: 14px; height: 26px; vertical-alignment: center; }
-                    NavItem {
-                        glyph: "\u{E787}";
-                        label: root.course-dirty ? "课程表 · 未保存" : "课程表";
-                        selected: root.page == 9;
-                        clicked => { root.course-action("open",0,""); }
-                    }
-                    Rectangle { height: 8px; }
-                    Caption { text: "系统设置"; x: 14px; height: 26px; vertical-alignment: center; }
-                    NavItem {
-                        glyph: "\u{E713}";
-                        label: @tr("General & security");
-                        selected: root.page == 3;
-                        clicked => { root.page = 3; }
-                    }
-                    NavItem {
-                        glyph: "\u{E946}";
-                        label: "关于 ClassWidget";
-                        selected: root.page == 8;
-                        clicked => { root.page = 8; }
-                    }
-                    Rectangle { }
                     HorizontalLayout {
-                        padding: 10px;
+                        padding: 8px;
                         spacing: 8px;
                         Glyph { text: "\u{E73E}"; width: 18px; color: ManagementTokens.blue; }
                         Caption { text: "管理员已解锁"; }
                     }
                     Button { text: "立即锁定"; clicked => { root.security-lock(); } }
-                    Caption {
+                    if root.status != "": Caption {
                         text: root.status;
                         x: 12px;
                         width: parent.width - 24px;
-                        opacity: root.status == "" ? 0 : 1;
-                        animate opacity { duration: 200ms; }
                     }
                     Caption {
                         text: @tr("Version {}", root.version);
@@ -1406,11 +1728,12 @@ export component PanelWindow inherits Window {
                     border-color: root.dark-scheme ? #0000001a : #0000000f;
                 }
 
-                if root.page == 9: VerticalLayout {
+                if !root.history-only && root.page == 9: VerticalLayout {
                     padding: 24px;
                     spacing: 12px;
                     HorizontalLayout {
-                        PageTitle { text: "课程表"; }
+                        PageTitle { text: root.campus-timetable ? "本地课程表" : "课程表"; }
+                        if root.campus-timetable: Button { text: "打开 Studio"; clicked => { root.campus-action("studio"); } }
                         Rectangle {}
                         if root.course-ready: ComboBox {
                             width: 250px; model: root.course-instances;
@@ -1418,6 +1741,10 @@ export component PanelWindow inherits Window {
                             current-index: root.course-instance;
                             selected => { root.course-action("select",self.current-index,""); }
                         }
+                    }
+                    if root.campus-timetable: Caption {
+                        text: "桌面展示 Studio 发布的课表。这里的修改仅保存在本机，解除绑定后显示。";
+                        wrap: word-wrap;
                     }
                     if !root.course-ready: VerticalLayout {
                         alignment: center; spacing: 16px;
@@ -1498,8 +1825,13 @@ export component PanelWindow inherits Window {
                         }
                         if root.course-tab == 1: VerticalLayout {
                             spacing: 16px; alignment: start; vertical-stretch: 1;
-                            SectionTitle { text: root.course-week-label; }
-                            Caption { text: "按首周周一自动计算周次和单双周。桌面校历跟随课程表，末周在周日结束。"; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                SectionTitle { text: root.course-week-label; vertical-alignment: center; }
+                                Rectangle {}
+                                Button { text: "前往学期设置"; clicked => { root.term-action("open", 0, ""); } }
+                            }
+                            Caption { text: "按首周周一自动计算周次和单双周。单班可直接编辑，多班统一管理请使用「学期设置」。"; }
                             HorizontalLayout { spacing: 16px; alignment: start;
                                 Text { text: "首周周一"; width: 90px; vertical-alignment: center; }
                                 CourseDate { width: 165px; text: root.course-first; initial: root.course-first-number; today: root.course-today; monday-only: true;
@@ -1591,10 +1923,1297 @@ export component PanelWindow inherits Window {
                         }
                     }
                 }
+                if !root.history-only && root.page == 10: VerticalLayout {
+                    padding: ManagementTokens.page-inset;
+                    spacing: 12px;
+                    PageTitle { text: root.campus-calendar ? "本地学期设置" : "学期设置"; }
+                    Caption {
+                        text: root.campus-calendar
+                            ? "桌面教学周历跟随 Studio 班级学期。此处修改只影响本地设置。"
+                            : "教学周历与课程表共用学期，按首周周一自动计算当前教学周与单双周。";
+                    }
+                    Card {
+                        height: 76px;
+                        HorizontalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 4px;
+                                SectionTitle {
+                                    text: root.term-summary;
+                                    color: root.term-invalid ? ManagementTokens.red : ManagementTokens.blue;
+                                }
+                                Caption { text: root.term-range; }
+                            }
+                            Rectangle {}
+                            VerticalLayout {
+                                alignment: center;
+                                Caption { text: root.term-sync-info; horizontal-alignment: right; }
+                            }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            padding-right: 12px;
+                            Card {
+                                height: 68px;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "首周周一"; }
+                                        Caption { text: "必须选择周一；清空后将使用下方默认教学周兜底。"; }
+                                    }
+                                    Rectangle {}
+                                    VerticalLayout {
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            CourseDate {
+                                                width: 165px;
+                                                text: root.term-first == "" ? "选择首周周一" : root.term-first;
+                                                initial: root.term-first-number;
+                                                today: root.term-today;
+                                                monday-only: true;
+                                                picked(t) => { root.term-action("firstWeekStart", 0, t); }
+                                            }
+                                            Button {
+                                                text: "清空";
+                                                enabled: root.term-first != "";
+                                                clicked => { root.term-action("clear-start", 0, ""); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                height: 68px;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "学期总周数"; }
+                                        Caption { text: "最后一周是第几周（1–99），末周在周日结束。"; }
+                                    }
+                                    Rectangle {}
+                                    VerticalLayout {
+                                        alignment: center;
+                                        SpinBox {
+                                            width: 150px;
+                                            minimum: 1;
+                                            maximum: 99;
+                                            value: root.term-last;
+                                            edited(v) => { root.term-action("lastWeek", v, ""); }
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                height: 68px;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "默认教学周"; }
+                                        Caption { text: "未设置首周周一时用于显示的兜底周次（1–99）。"; }
+                                    }
+                                    Rectangle {}
+                                    VerticalLayout {
+                                        alignment: center;
+                                        SpinBox {
+                                            width: 150px;
+                                            minimum: 1;
+                                            maximum: 99;
+                                            value: root.term-fallback;
+                                            edited(v) => { root.term-action("fallbackWeek", v, ""); }
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                height: 58px;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                    Text { text: "末周结束日期"; vertical-alignment: center; }
+                                    Rectangle {}
+                                    Caption { text: root.term-end-label; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                    if root.term-message != "": Text {
+                        text: root.term-message;
+                        wrap: word-wrap;
+                        color: root.term-invalid ? ManagementTokens.red : ManagementTokens.blue;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {}
+                        Button { text: "重新载入"; clicked => { root.term-action("reload", 0, ""); } }
+                        Button {
+                            text: "保存学期设置";
+                            primary: true;
+                            enabled: root.term-dirty && !root.term-invalid;
+                            clicked => { root.term-action("save", 0, ""); }
+                        }
+                    }
+                }
+
+                if root.page == 16: ScrollView {
+                    VerticalLayout {
+                        padding: ManagementTokens.page-inset;
+                        spacing: 16px;
+                        alignment: start;
+                        PageTitle { text: "首页"; }
+                        Card {
+                            border-color: ManagementTokens.blue.with-alpha(0.18);
+                            background: Palette.control-background.mix(ManagementTokens.blue, 0.96);
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Rectangle {
+                                        width: 44px; height: 44px;
+                                        background: ManagementTokens.blue.with-alpha(0.12);
+                                        border-radius: 12px;
+                                        Glyph { text: "\u{E7F8}"; font-size: 24px; color: ManagementTokens.blue; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 4px;
+                                        SectionTitle { text: root.campus-mode; wrap: word-wrap; }
+                                        if root.campus-bound: Caption {
+                                            text: root.campus-connection + "   ·   上次同步 " + root.campus-last-sync;
+                                            color: root.campus-online ? ManagementTokens.green : ManagementTokens.orange;
+                                        }
+                                    }
+                                    if root.campus-bound: VerticalLayout {
+                                        alignment: center;
+                                        Button { text: "打开 Studio"; primary: true; clicked => { root.campus-action("studio"); } }
+                                    }
+                                }
+                                if !root.campus-bound: VerticalLayout {
+                                    spacing: 8px;
+                                    if root.campus-code == "" && root.campus-offer == "": Caption { text: "Studio 地址"; }
+                                    if root.campus-code == "" && root.campus-offer == "": HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit {
+                                            placeholder-text: "https://classwidget.school.example";
+                                            text <=> root.campus-address;
+                                            enabled: !root.campus-bound && root.campus-code == "" && root.campus-offer == "" && !root.campus-busy;
+                                        }
+                                        Button { text: "测试连接"; enabled: !root.campus-busy; clicked => { root.campus-action("test"); } }
+                                        Button { text: "保存地址"; enabled: !root.campus-bound && root.campus-code == "" && root.campus-offer == "" && !root.campus-busy; clicked => { root.campus-action("save"); } }
+                                    }
+                                    if !root.campus-bound && root.campus-code == "" && root.campus-offer == "": VerticalLayout {
+                                        spacing: 8px;
+                                        Caption { text: "教室设备名称"; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            LineEdit { text <=> root.campus-name; }
+                                            Button { text: "发起配对"; primary: true; enabled: !root.campus-busy && root.campus-saved-address != "" && root.campus-address == root.campus-saved-address; clicked => { root.campus-action("pair"); } }
+                                        }
+                                        Caption { text: "班主任在 Studio 的设备管理中输入配对码。"; wrap: word-wrap; }
+                                    }
+                                    if root.campus-code != "": VerticalLayout {
+                                        spacing: 8px;
+                                        SectionTitle { text: "配对码　" + root.campus-code; }
+                                        Caption { text: root.campus-expires; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Button { text: "打开 Studio"; clicked => { root.campus-action("studio"); } }
+                                            Button { text: "获取班级"; primary: true; enabled: !root.campus-busy; clicked => { root.campus-action("exchange"); } }
+                                            Button { text: "取消配对"; enabled: !root.campus-busy; clicked => { root.campus-action("cancel"); } }
+                                        }
+                                    }
+                                    if root.campus-offer != "": VerticalLayout {
+                                        spacing: 8px;
+                                        SectionTitle { text: root.campus-offer; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Button { text: "取消"; enabled: !root.campus-busy; clicked => { root.campus-action("cancel"); } }
+                                            Button { text: "确认绑定"; primary: true; enabled: !root.campus-busy; clicked => { root.campus-action("accept"); } }
+                                        }
+                                    }
+                                }
+                                if root.campus-bound: HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 8px;
+                                    Button { text: "立即同步"; enabled: !root.campus-busy; clicked => { root.campus-action("refresh"); } }
+                                    Button {
+                                        text: root.campus-expanded ? "收起详情" : "连接详情";
+                                        clicked => { root.campus-expanded = !root.campus-expanded; root.campus-exit = false; }
+                                    }
+                                }
+                                if root.campus-bound && !root.campus-attendance: Caption { text: "考勤未启用，请班主任在 Studio 核对名单。"; }
+                                if root.campus-busy: Caption { text: "正在连接…"; }
+                                if root.campus-message != "": Caption { text: root.campus-message; color: ManagementTokens.blue; }
+                                if root.campus-state != "" && root.campus-message != root.campus-state && (!root.campus-bound || !root.campus-online || root.campus-expanded): Caption { text: root.campus-state; }
+                                if root.campus-bound && root.campus-expanded: VerticalLayout {
+                                    spacing: 8px;
+                                    Rectangle { height: 1px; background: Palette.border.with-alpha(0.35); }
+                                    Caption { text: root.campus-saved-address; }
+                                    Caption { text: root.campus-sync; }
+                                    if root.campus-operation-missing: Button {
+                                        text: "已在 Studio 核对，解除待处理状态";
+                                        enabled: !root.campus-busy;
+                                        clicked => { root.campus-action("resolve-missing"); }
+                                    }
+                                    if !root.campus-exit: HorizontalLayout {
+                                        alignment: start;
+                                        spacing: 8px;
+                                        Button { text: "测试连接"; enabled: !root.campus-busy; clicked => { root.campus-action("test"); } }
+                                        Button { text: "解除绑定…"; enabled: !root.campus-busy; clicked => { root.campus-exit = true; } }
+                                    }
+                                    if root.campus-exit: VerticalLayout {
+                                        spacing: 8px;
+                                        Caption { text: "将清除本机凭据和班级缓存，保留组件布局。云端授权须在 Studio 撤销。"; color: ManagementTokens.red; }
+                                        HorizontalLayout {
+                                            alignment: start; spacing: 8px;
+                                            Button { text: "取消"; primary: true; clicked => { root.campus-exit = false; } }
+                                            Button { text: "确认解除绑定"; enabled: !root.campus-busy; clicked => { root.campus-action("disconnect"); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Card {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 16px;
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Glyph { text: "\u{E8A9}"; width: 20px; color: ManagementTokens.blue; }
+                                    SectionTitle { text: "桌面组件"; horizontal-stretch: 1; vertical-alignment: center; }
+                                    Button { text: "管理组件"; clicked => { root.page = 0; } }
+                                    Button { text: "调整布局"; clicked => { root.edit-layout(); } }
+                                }
+                                Rectangle { height: 1px; background: Palette.border.with-alpha(0.35); }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Glyph { text: "\u{E72E}"; width: 20px; color: ManagementTokens.blue; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        SectionTitle { text: "本机安全"; }
+                                        Caption { text: "空闲 5 分钟后自动锁定"; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button { text: "修改管理员密码"; clicked => { root.security-change(); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.page == 11: VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        if root.history-only: SectionTitle { text: "本机履职与违纪 · 只读"; }
+                        for tab[i] in (root.history-only ? [] : ["今日值日", "分组排班", "履职与违纪", "排班方式"]): Button {
+                            text: tab + (i == 1 && root.duty-dirty ? " ·" : "");
+                            property <int> page-id: i == 2 ? 3 : i == 3 ? 2 : i;
+                            primary: root.duty-tab == self.page-id;
+                            clicked => { root.duty-action("tab", self.page-id, ""); }
+                        }
+                        Rectangle {}
+                        if root.history-only: Button { text: "返回首页"; clicked => { root.campus-action("open"); } }
+                        if !root.history-only: Button { text: "排班 JSON"; primary: root.duty-tab == 4; clicked => { root.duty-action("tab", 4, ""); } }
+                    }
+                    if root.history-only || root.duty-tab == 3: VerticalLayout {
+                        vertical-stretch: 1; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 7px;
+                            SectionTitle { text: "履职与违纪"; vertical-alignment: center; }
+                            Rectangle {}
+                            Button { text: "分组对比"; primary: root.duty-history-compare; clicked => { root.duty-action("duty-history-tab", 0, ""); } }
+                            Button { text: "记录明细"; primary: !root.duty-history-compare; clicked => { root.duty-action("duty-history-tab", 1, ""); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit { placeholder-text: "起始 YYYY-MM-DD"; text: root.duty-history-from; edited(t) => { root.duty-action("duty-history-date", 0, t); } }
+                            LineEdit { placeholder-text: "截止 YYYY-MM-DD"; text: root.duty-history-until; edited(t) => { root.duty-action("duty-history-date", 1, t); } }
+                            Button { text: "全部日期"; clicked => { root.duty-action("duty-history-date", 2, ""); } }
+                        }
+                        if !root.duty-history-compare: HorizontalLayout {
+                            spacing: 6px;
+                            ComboBox { model: root.duty-history-groups; current-index: root.duty-history-group-index; selected => { root.duty-action("duty-history-group-index", self.current-index, ""); } }
+                            ComboBox { model: ["全部类型","履职","代班","逃值日"]; selected => { root.duty-action("duty-history-filter", self.current-index, ""); } }
+                            LineEdit { placeholder-text: "学号或姓名"; edited(t) => { root.duty-action("duty-history-query", 0, t); } }
+                        }
+                        if root.duty-history-range-error: Caption { text: "请填写有效日期，截止日期须在开始日期之后。"; }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                alignment: start; spacing: 6px;
+                                if root.duty-history-compare: Caption { text: "代班计入履职天数。违纪按登记时学生所属组统计，累计调整与历史分开。"; wrap: word-wrap; }
+                                if root.duty-history-compare: VerticalLayout {
+                                    spacing: 5px;
+                                    for row in root.duty-history-stats: Card {
+                                        VerticalLayout {
+                                            padding: 7px; spacing: 4px;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Button { text: row.name + " ›"; clicked => { root.duty-action("duty-history-group", 0, row.id); } }
+                                                Rectangle {}
+                                                Text { text: row.days + " 天履职"; vertical-alignment: center; font-weight: 600; }
+                                            }
+                                            Caption { text: row.people + " 位组长　·　" + row.substitute + " 次代班　·　" + row.skips + " 次逃值日"; }
+                                        }
+                                    }
+                                }
+                                if !root.duty-history-compare && root.duty-history-rows.length == 0: Caption { text: "没有符合筛选条件的记录"; }
+                                if !root.duty-history-compare: VerticalLayout {
+                                    spacing: 5px;
+                                    for fact in root.duty-history-rows: Card {
+                                        HorizontalLayout {
+                                            padding: 8px; spacing: 6px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                Text { text: fact.name + " · " + fact.category; font-weight: 600; font-size: ManagementTokens.body; overflow: elide; }
+                                                Caption { text: fact.date + " · " + fact.group + (fact.detail == "" ? "" : " · " + fact.detail); wrap: word-wrap; }
+                                            }
+                                            if fact.revocable && !root.history-only: Button { text: "撤销"; clicked => { root.duty-action("daily-undo", 0, fact.key); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !root.history-only && root.duty-tab == 4: VerticalLayout {
+                        spacing: 10px;
+                        vertical-stretch: 1;
+                        Caption { text: "导出与复制使用当前排班草稿。履职和逃值日记录保留在教学数据中。"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Button { text: "导出当前 JSON"; clicked => { root.duty-action("export-json", 0, ""); } }
+                            Button { text: "复制当前 JSON"; enabled: !root.duty-invalid; clicked => { root.duty-action("copy-json", 0, ""); } }
+                            Switch { text: "AI 提示词"; checked <=> root.duty-ai-open; }
+                            Button { text: "复制提示词"; clicked => { root.duty-action("copy-prompt", 0, ""); } }
+                            Rectangle {}
+                        }
+                        if root.duty-ai-open: Card {
+                            height: 118px;
+                            VerticalLayout {
+                                padding: 8px;
+                                TextEdit {
+                                    text: root.duty-ai-prompt;
+                                    read-only: true;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        if root.duty-json-export != "": TextEdit {
+                            text: root.duty-json-export;
+                            read-only: true;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                        }
+                        Caption { text: "粘贴待导入的排班 JSON"; }
+                        TextEdit {
+                            text <=> root.duty-json;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {}
+                            Button {
+                                text: root.duty-pending == "import" ? "确认替换草稿" : "预览导入";
+                                primary: true;
+                                enabled: root.duty-json != "";
+                                clicked => { root.duty-action("import-json", 0, root.duty-json); }
+                            }
+                        }
+                    }
+                    if !root.history-only && root.duty-tab == 0: VerticalLayout {
+                        vertical-stretch: 1; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SectionTitle { text: "今日值日"; vertical-alignment: center; }
+                            Caption { text: root.duty-day-heading; vertical-alignment: center; overflow: elide; }
+                            Rectangle {}
+                            Button { text: "登记逃值日"; clicked => { root.duty-action("daily-skip", 0, ""); } }
+                        }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                alignment: start; spacing: 8px;
+                                Card {
+                                    VerticalLayout {
+                                        padding: 12px; spacing: 8px;
+                                        SectionTitle { text: root.duty-day-group; }
+                                        Text { text: root.duty-day-actual; color: ManagementTokens.blue; font-size: ManagementTokens.title; font-weight: 600; }
+                                        Caption { text: root.duty-day-notice; wrap: word-wrap; }
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            if root.duty-day-can-confirm: Button { text: "确认履职"; primary: true; clicked => { root.duty-action("daily-confirm", 0, ""); } }
+                                            if root.duty-day-can-confirm: Button { text: "安排代班"; clicked => { root.duty-action("daily-nominate", 0, ""); } }
+                                            if root.duty-day-has-fact: Button { text: "撤销今日履职"; clicked => {
+                                                root.duty-action("daily-undo", 0, "service/" + root.duty-day-date);
+                                            } }
+                                            Button { text: "今日换组"; clicked => { root.duty-action("daily-override", 0, ""); } }
+                                            Rectangle {}
+                                        }
+                                    }
+                                }
+                                Card {
+                                    VerticalLayout {
+                                        padding: 10px; spacing: 4px;
+                                        SectionTitle { text: "当日成员"; }
+                                        Caption { text: root.duty-day-members == "" ? "当天没有已安排的组员" : root.duty-day-members; wrap: word-wrap; }
+                                    }
+                                }
+                                Card {
+                                    VerticalLayout {
+                                        padding: 10px; spacing: 4px;
+                                        HorizontalLayout {
+                                            SectionTitle { text: "本周安排"; vertical-alignment: center; }
+                                            Rectangle {}
+                                            Button { text: "排班方式 ›"; clicked => { root.duty-action("tab", 2, ""); } }
+                                        }
+                                        for row in root.duty-week-rows: HorizontalLayout {
+                                            spacing: 6px;
+                                            Text { text: row.day; width: 95px; vertical-alignment: center; }
+                                            Caption { text: row.group; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                                            Caption { text: row.label; vertical-alignment: center; }
+                                            Button { text: "调整"; clicked => { root.duty-action("daily-override", 0, row.date); } }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    VerticalLayout {
+                                        padding: 10px; spacing: 4px;
+                                        HorizontalLayout {
+                                            SectionTitle { text: "最近记录"; vertical-alignment: center; }
+                                            Rectangle {}
+                                            Button { text: "查看明细 ›"; clicked => { root.duty-action("duty-history-tab", 1, ""); } }
+                                        }
+                                        if root.duty-recent-rows.length == 0: Caption { text: "暂无履职或纪律记录"; }
+                                        for row in root.duty-recent-rows: HorizontalLayout {
+                                            spacing: 6px;
+                                            Caption { text: row.date + " · " + row.category + " · " + row.name + " · " + row.group;
+                                                vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                                            if row.revocable: Button { text: "撤销"; clicked => { root.duty-action("daily-undo", 0, row.key); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !root.history-only && root.duty-tab == 1: VerticalLayout {
+                        spacing: 8px;
+                        vertical-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SectionTitle { text: "分组排班"; vertical-alignment: center; }
+                            Caption { text: root.duty-board-total; vertical-alignment: center; }
+                            Rectangle {}
+                            Button { text: "调整次数"; clicked => { root.duty-action("open-batch-counts", 0, ""); } }
+                            if root.duty-board-can-add: Button { text: "添加分组"; clicked => { root.duty-action("board-add", 0, ""); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit { placeholder-text: "查找姓名或学号"; min-width: 130px; edited(text) => { root.duty-action("board-search", 0, text); } }
+                            Switch { text: root.duty-flexible ? "灵活职责" : "固定职责"; checked: root.duty-flexible; toggled => { root.duty-action("flexible", self.checked ? 1 : 0, ""); } }
+                            Caption { text: root.duty-board-matches; vertical-alignment: center; }
+                            Rectangle {}
+                            Button { text: "排班方式"; clicked => { root.duty-action("tab", 2, ""); } }
+                        }
+                        board-scroll := ScrollView {
+                            vertical-stretch: 1;
+                            content-width: self.visible-width;
+                            property <int> columns: max(1, min(5, floor((self.visible-width + 8px) / 166px)));
+                            property <int> group-rows: ceil(root.duty-board-groups.length / self.columns);
+                            property <int> unassigned-rows: ceil(root.duty-board-unassigned.length / self.columns);
+                            VerticalLayout {
+                                width: board-scroll.visible-width;
+                                padding-right: 4px;
+                                spacing: 8px;
+                                alignment: start;
+                                for r in board-scroll.group-rows: HorizontalLayout {
+                                    spacing: 8px;
+                                    property <int> start-index: r * board-scroll.columns;
+                                    property <int> longest: max(
+                                        root.duty-board-groups[self.start-index].members.length,
+                                        board-scroll.columns > 1 && self.start-index + 1 < root.duty-board-groups.length ? root.duty-board-groups[self.start-index + 1].members.length : 0,
+                                        board-scroll.columns > 2 && self.start-index + 2 < root.duty-board-groups.length ? root.duty-board-groups[self.start-index + 2].members.length : 0,
+                                        board-scroll.columns > 3 && self.start-index + 3 < root.duty-board-groups.length ? root.duty-board-groups[self.start-index + 3].members.length : 0,
+                                        board-scroll.columns > 4 && self.start-index + 4 < root.duty-board-groups.length ? root.duty-board-groups[self.start-index + 4].members.length : 0
+                                    );
+                                    height: 140px + self.longest * 38px;
+                                    for c in board-scroll.columns: Rectangle {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        property <int> item-index: r * board-scroll.columns + c;
+                                        if self.item-index < root.duty-board-groups.length: Card {
+                                            property <DutyBoardGroup> group: root.duty-board-groups[parent.item-index];
+                                            height: 140px + group.members.length * 38px;
+                                            width: parent.width;
+                                            x: 0px; y: 0px;
+                                            VerticalLayout {
+                                                padding: 6px;
+                                                spacing: 4px;
+                                                alignment: start;
+                                                HorizontalLayout {
+                                                    spacing: 4px;
+                                                    Button { text: group.name; horizontal-stretch: 1; clicked => { root.duty-action("board-group", 0, group.id); } }
+                                                    Caption { text: group.members.length + " 人"; vertical-alignment: center; }
+                                                }
+                                                Caption { text: group.binding; font-size: 12px; wrap: word-wrap; }
+                                                Button { text: group.leader; enabled: !root.duty-flexible && group.members.length > 0; clicked => { root.duty-action("board-leader", 0, group.id); } }
+                                                for person in group.members: DutyBoardTile {
+                                                    member: person;
+                                                    target-id: person.key;
+                                                    drag-source: root.duty-drag-source; drag-x: root.duty-drag-x; drag-y: root.duty-drag-y;
+                                                    clip-top: board-scroll.absolute-position.y; clip-bottom: board-scroll.absolute-position.y + board-scroll.visible-height;
+                                                    activated => { root.duty-action("board-select", 0, person.key); }
+                                                    drag-motion(source, x, y) => { root.duty-move-pointer(source, x, y); }
+                                                    drag-end => { root.duty-drop-pointer(); }
+                                                    hover-target(id, active) => { root.duty-hover-target(id, active); }
+                                                }
+                                                DutyBoardTile {
+                                                    target-only: true;
+                                                    target-id: "g/" + group.id;
+                                                    target-label: root.duty-board-selected != "" || root.duty-drag-source != "" ? "移动到组末" : "添加成员";
+                                                    drag-source: root.duty-drag-source; drag-x: root.duty-drag-x; drag-y: root.duty-drag-y;
+                                                    clip-top: board-scroll.absolute-position.y; clip-bottom: board-scroll.absolute-position.y + board-scroll.visible-height;
+                                                    activated => { root.duty-action("board-target", 0, group.id); }
+                                                    hover-target(id, active) => { root.duty-hover-target(id, active); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    VerticalLayout {
+                                        padding: 8px; spacing: 4px;
+                                        HorizontalLayout {
+                                            SectionTitle { text: "未分组 · " + root.duty-board-unassigned.length; vertical-alignment: center; }
+                                            Rectangle {}
+                                            DutyBoardTile {
+                                                width: 120px;
+                                                target-only: true; target-id: "g/"; target-label: "移回未分组";
+                                                drag-source: root.duty-drag-source; drag-x: root.duty-drag-x; drag-y: root.duty-drag-y;
+                                                clip-top: board-scroll.absolute-position.y; clip-bottom: board-scroll.absolute-position.y + board-scroll.visible-height;
+                                                activated => { root.duty-action("board-target", 0, ""); }
+                                                hover-target(id, active) => { root.duty-hover-target(id, active); }
+                                            }
+                                        }
+                                        for r in board-scroll.unassigned-rows: HorizontalLayout {
+                                            spacing: 6px;
+                                            for c in board-scroll.columns: Rectangle {
+                                                horizontal-stretch: 1; height: 34px;
+                                                property <int> item-index: r * board-scroll.columns + c;
+                                                if self.item-index < root.duty-board-unassigned.length: DutyBoardTile {
+                                                    member: root.duty-board-unassigned[parent.item-index]; target-id: self.member.key;
+                                                    drag-source: root.duty-drag-source; drag-x: root.duty-drag-x; drag-y: root.duty-drag-y;
+                                                    clip-top: board-scroll.absolute-position.y; clip-bottom: board-scroll.absolute-position.y + board-scroll.visible-height;
+                                                    activated => { root.duty-action("board-select", 0, self.member.key); }
+                                                    drag-motion(source, x, y) => { root.duty-move-pointer(source, x, y); }
+                                                    drag-end => { root.duty-drop-pointer(); }
+                                                    hover-target(id, active) => { root.duty-hover-target(id, active); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.duty-board-selected != "": HorizontalLayout {
+                            spacing: 5px;
+                            Text { text: root.duty-board-selected; color: ManagementTokens.blue; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                            Button { text: "移动或交换"; clicked => { root.duty-action("board-move", 0, ""); } }
+                            if root.duty-board-assigned: Button { text: "上移"; clicked => { root.duty-action("board-shift", -1, ""); } }
+                            if root.duty-board-assigned: Button { text: "下移"; clicked => { root.duty-action("board-shift", 1, ""); } }
+                            if root.duty-board-assigned && !root.duty-flexible: Button { text: "改职责"; clicked => { root.duty-action("board-area", 0, ""); } }
+                            Button { text: "取消"; clicked => { root.duty-action("board-cancel", 0, ""); } }
+                        }
+                    }
+                    if !root.history-only && root.duty-tab == 2: ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Button { text: "每周固定 · 5 组"; clicked => { root.duty-action("board-convert", 0, ""); } }
+                                Button { text: "单双周固定 · 10 组"; clicked => { root.duty-action("board-convert", 1, ""); } }
+                                Button { text: "按上课日连续轮换"; clicked => { root.duty-action("board-convert", 2, ""); } }
+                            }
+                            Caption { text: "课表调休自动联动。调整排班时先预览，再统一保存。"; wrap: word-wrap; }
+                            Card {
+                                VerticalLayout {
+                                    padding: 10px; spacing: 5px;
+                                    SectionTitle { text: "未来 10 天 · " + (root.duty-dirty ? "草稿预览" : "当前排班"); }
+                                    for row in root.duty-future-rows: HorizontalLayout {
+                                        spacing: 10px;
+                                        Caption { text: row.day; width: 100px; }
+                                        Text { text: row.group; font-weight: 600; overflow: elide; }
+                                        Caption { text: row.label; }
+                                    }
+                                }
+                            }
+                            spacing: 10px;
+                            alignment: start;
+                            padding-right: 12px;
+                            if !root.duty-standard: Card {
+                                height: 64px;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "排班方式"; }
+                                        Caption { text: "按组轮换自动推算每日组别；按星期固定为每周一至周日指定分组。"; }
+                                    }
+                                    Rectangle {}
+                                    VerticalLayout {
+                                        alignment: center;
+                                        ComboBox {
+                                            width: 180px;
+                                            model: ["按组轮换", "按星期固定"];
+                                            current-index: root.duty-mode;
+                                            selected => { root.duty-action("mode", self.current-index, ""); }
+                                        }
+                                    }
+                                }
+                            }
+                            if root.duty-mode == 0: VerticalLayout {
+                                spacing: 8px;
+                                if !root.duty-standard: Card {
+                                    height: 64px;
+                                    HorizontalLayout {
+                                        padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "轮换周期"; }
+                                            Caption { text: "按上课日会结合课表调休与节假日；按自然日每天切换。"; }
+                                        }
+                                        Rectangle {}
+                                        VerticalLayout {
+                                            alignment: center;
+                                            ComboBox {
+                                                width: 180px;
+                                                model: ["按上课日轮换", "按自然日轮换", "按周轮换"];
+                                                current-index: root.duty-cycle;
+                                                selected => { root.duty-action("cycle", self.current-index, ""); }
+                                            }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    height: 64px;
+                                    HorizontalLayout {
+                                        padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "轮换起始日期"; }
+                                            Caption { text: "从此日开始按分组顺序轮换；留空从今天起算。"; }
+                                        }
+                                        Rectangle {}
+                                        VerticalLayout {
+                                            alignment: center;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                CourseDate {
+                                                    width: 165px;
+                                                    text: root.duty-start-date == "" ? "选择起始日期" : root.duty-start-date;
+                                                    initial: root.duty-start-number;
+                                                    today: root.duty-today;
+                                                    picked(t) => { root.duty-action("start-date", 0, t); }
+                                                }
+                                                Button {
+                                                    text: "清空";
+                                                    enabled: root.duty-start-date != "";
+                                                    clicked => { root.duty-action("clear-start-date", 0, ""); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !root.duty-standard: Card {
+                                    height: 64px;
+                                    HorizontalLayout {
+                                        padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "跳过周末与节假日"; }
+                                            Caption { text: "开启后休息日显示「今日休息」，不推进轮换顺序。"; }
+                                        }
+                                        Rectangle {}
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Switch {
+                                                checked: root.duty-skip-rest;
+                                                toggled => { root.duty-action("skip-rest", self.checked ? 1 : 0, ""); }
+                                            }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    height: 64px;
+                                    HorizontalLayout {
+                                        padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "起始偏移"; }
+                                            Caption { text: "微调当前轮换位置（通常为 0，或点今日值日中的「顺延一组」）。"; }
+                                        }
+                                        Rectangle {}
+                                        VerticalLayout {
+                                            alignment: center;
+                                            SpinBox {
+                                                width: 140px;
+                                                minimum: -50;
+                                                maximum: 50;
+                                                value: root.duty-offset;
+                                                edited(v) => { root.duty-action("offset", v, ""); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if root.duty-mode == 1: VerticalLayout {
+                                spacing: 6px;
+                                if !root.duty-standard: Switch {text:"区分单双周";checked:root.duty-split;toggled => {root.duty-action("split",self.checked ? 1 : 0,"");}}
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                    Caption {text:"星期"; width:80px;}
+                                    Text {text:root.duty-split ? "单周" : "每周";horizontal-stretch:1;font-weight:600;}
+                                    if root.duty-split: Text {text:"双周";horizontal-stretch:1;font-weight:600;}
+                                }
+                                for day[i] in (root.duty-standard ? ["周一","周二","周三","周四","周五"] : ["周一","周二","周三","周四","周五","周六","周日"]): Card {
+                                    height: 46px;
+                                    HorizontalLayout {
+                                        padding-left:16px; padding-right:16px; padding-top:6px; padding-bottom:6px; spacing:12px;
+                                        Text {text:day;width:80px;font-weight:600;vertical-alignment:center;}
+                                        ComboBox {
+                                            horizontal-stretch:1; model: root.duty-weekday-options;
+                                            current-index: root.duty-weekday-groups[i];
+                                            selected => { root.duty-action("weekday-group", i, "" + self.current-index); }
+                                        }
+                                        if root.duty-split: ComboBox {
+                                            horizontal-stretch:1; model: root.duty-weekday-options;
+                                            current-index: root.duty-weekday-groups[i+7];
+                                            selected => { root.duty-action("weekday-group", i+7, "" + self.current-index); }
+                                        }
+                                    }
+                                }
+                            }
+                            if root.duty-overrides.length > 0: VerticalLayout {
+                                spacing: 6px;
+                                SectionTitle { text: "临时调整记录 · " + root.duty-overrides.length; }
+                                for ov in root.duty-overrides: Card {
+                                    height: 54px;
+                                    HorizontalLayout {
+                                        padding-left: 16px; padding-right: 12px; spacing: 10px;
+                                        Text { text: ov.date; font-weight: 600; width: 100px; vertical-alignment: center; }
+                                        Text { text: ov.summary; vertical-alignment: center; }
+                                        Caption { text: ov.note; vertical-alignment: center; }
+                                        Rectangle {}
+                                        Button { text: "调整"; clicked => { root.duty-action("daily-override", 0, ov.date); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !root.history-only && root.duty-message != "": Text {
+                        text: root.duty-message;
+                        wrap: word-wrap;
+                        color: root.duty-invalid ? ManagementTokens.red : ManagementTokens.blue;
+                    }
+                    if !root.history-only: HorizontalLayout {
+                        spacing: 8px;
+                        Caption { text: root.duty-dirty ? "有未保存的排班修改" : (root.duty-tab == 1 ? "点选两名学生交换 · 拖到组末移动" : ""); vertical-alignment: center; overflow: elide; }
+                        Rectangle {}
+                        if root.duty-dirty: Button { text: "撤销一步"; enabled: root.duty-board-can-undo; clicked => { root.duty-action("board-undo", 0, ""); } }
+                        Button { text: root.duty-pending == "reload" ? "确认放弃更改" : "重新载入"; clicked => { root.duty-action("reload", 0, ""); } }
+                        Button {
+                            text: "保存排班";
+                            primary: true;
+                            enabled: root.duty-dirty && !root.duty-invalid;
+                            clicked => { root.duty-action("save", 0, ""); }
+                        }
+                    }
+                }
+                if root.page == 12: VerticalLayout {
+                    padding: ManagementTokens.page-inset;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        PageTitle { text: root.history-only ? "本机考勤历史 · 只读" : "考勤"; }
+                        Rectangle {}
+                        if root.history-only: Button { text: "返回首页"; clicked => { root.campus-action("open"); } }
+                        if !root.history-only && root.attendance-tab == 0: Caption { text: "日期：" + root.attendance-date; vertical-alignment: center; }
+                        if !root.history-only && root.attendance-tab == 0: Button { text: "清空今日记录"; clicked => { root.attendance-action("reset-today", 0, ""); } }
+                    }
+                    if !root.history-only: HorizontalLayout {
+                        spacing: 6px;
+                        for tab[i] in ["今日登记", "历史记录"]: Button {
+                            text: tab;
+                            primary: root.attendance-tab == i;
+                            clicked => { root.attendance-action("tab", i, ""); }
+                        }
+                        Rectangle {}
+                    }
+                    if !root.history-only && root.attendance-tab == 0: VerticalLayout {
+                        spacing: 12px;
+                        vertical-stretch: 1;
+                        Card {
+                            height: 88px;
+                            HorizontalLayout {
+                                padding: 16px;
+                                spacing: 18px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Caption { text: "应到人数"; }
+                                    SpinBox {
+                                        width: 124px;
+                                        minimum: 0;
+                                        maximum: 200;
+                                        value: root.attendance-expected;
+                                        edited(v) => { root.attendance-action("expected", v, ""); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Caption { text: "实到人数"; }
+                                    Text {
+                                        text: root.attendance-present + " 人";
+                                        font-size: 22px;
+                                        font-weight: 600;
+                                        color: root.attendance-severity == 2 ? ManagementTokens.red
+                                            : root.attendance-severity == 1 ? ManagementTokens.orange
+                                            : root.attendance-severity == 0 ? ManagementTokens.green
+                                            : Palette.foreground;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Caption { text: "迟到人数"; }
+                                    Text {text: root.attendance-late + " 人"; font-size: 22px; font-weight:600;}
+                                }
+                                Rectangle {}
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text {
+                                        text: root.attendance-status-text;
+                                        font-size: 16px;
+                                        font-weight: 600;
+                                        horizontal-alignment: right;
+                                        color: root.attendance-severity == 2 ? ManagementTokens.red
+                                            : root.attendance-severity == 1 ? ManagementTokens.orange
+                                            : root.attendance-severity == 0 ? ManagementTokens.green
+                                            : Palette.foreground;
+                                    }
+                                    Caption {
+                                        text: "请假 " + root.attendance-leave + " · 缺勤 " + root.attendance-absent + " · 早退 " + root.attendance-early;
+                                        horizontal-alignment: right;
+                                    }
+                                }
+                            }
+                        }
+                        Caption { text: "解锁后点击桌面考勤组件，直接输入学号登记。此处可核对和更正今日记录。"; }
+                        SectionTitle { text: "今日异常名单 · " + root.attendance-records.length; }
+                        if root.attendance-records.length == 0: Caption { text: "今日暂无请假、缺勤、迟到或早退记录。"; }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                spacing: 6px; alignment: start; padding-right: 12px;
+                                for rec[i] in root.attendance-records: Card {
+                                    height: 54px;
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 10px; spacing: 10px;
+                                        Text { text: rec.name; font-weight: 600; width: 120px; vertical-alignment: center; overflow: elide; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            ComboBox {
+                                                width: 110px;
+                                                model: ["请假", "缺勤", "迟到", "早退"];
+                                                current-index: rec.status;
+                                                selected => { root.attendance-action("entry-status", i, "" + self.current-index); }
+                                            }
+                                        }
+                                        LineEdit {
+                                            text: rec.note;
+                                            placeholder-text: "备注（可选）";
+                                            edited(t) => { root.attendance-action("entry-note", i, t); }
+                                        }
+                                        IconButton { width: 30px; height: 30px; glyph: "\u{E74D}"; clicked => { root.attendance-action("delete-entry", i, ""); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.attendance-message != "": Text {
+                            text: root.attendance-message;
+                            wrap: word-wrap;
+                            color: root.attendance-invalid ? ManagementTokens.red : ManagementTokens.blue;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {}
+                            Button { text: "重新载入"; clicked => { root.attendance-action("reload", 0, ""); } }
+                            Button {
+                                text: "保存考勤";
+                                primary: true;
+                                enabled: root.attendance-dirty && !root.attendance-invalid;
+                                clicked => { root.attendance-action("save", 0, ""); }
+                            }
+                        }
+                    }
+                    if root.history-only || root.attendance-tab == 1: VerticalLayout {
+                        spacing: 10px;
+                        vertical-stretch: 1;
+                        if root.width < 900px: Text {
+                            text: root.attendance-history-summary;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            if root.width >= 900px: Text { text: root.attendance-history-summary; font-weight: 600; vertical-alignment: center; }
+                            Rectangle {}
+                            CourseDate {
+                                width: 138px;
+                                text: root.attendance-history-jump-text == "" ? "跳转日期" : root.attendance-history-jump-text;
+                                initial: root.attendance-history-jump-number;
+                                today: root.attendance-history-today;
+                                picked(t) => { root.attendance-action("history-jump", 0, t); }
+                            }
+                            Switch {
+                                text: "只看有异常";
+                                checked <=> root.attendance-history-only-abnormal;
+                                toggled => { root.attendance-action("history-filter", self.checked ? 1 : 0, ""); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            height: 62px;
+                            Card {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
+                                    spacing: 4px;
+                                    Text { text: "迟到榜（近90天）"; font-size: 12px; font-weight: 600; color: ManagementTokens.orange; }
+                                    if root.attendance-late-rank.length == 0: Caption { text: "暂无迟到记录"; }
+                                    if root.attendance-late-rank.length > 0: HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+                                        for r in root.attendance-late-rank: Pill { text: r.name + " " + r.count + "次"; tone: 1; }
+                                    }
+                                }
+                            }
+                            Card {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
+                                    spacing: 4px;
+                                    Text { text: "请假榜（近90天）"; font-size: 12px; font-weight: 600; color: ManagementTokens.blue; }
+                                    if root.attendance-leave-rank.length == 0: Caption { text: "暂无请假记录"; }
+                                    if root.attendance-leave-rank.length > 0: HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+                                        for r in root.attendance-leave-rank: Pill { text: r.name + " " + r.count + "次"; tone: 0; }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            vertical-stretch: 1;
+                            Card {
+                                width: root.width < 820px ? 168px : 204px;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 4px;
+                                    if root.attendance-history-days.length == 0: Caption { text: "暂无符合条件的记录。"; }
+                                    ScrollView {
+                                        vertical-stretch: 1;
+                                        VerticalLayout {
+                                            spacing: 4px; alignment: start; padding-right: 6px;
+                                            for day[di] in root.attendance-history-days: Rectangle {
+                                                height: 46px;
+                                                border-radius: 6px;
+                                                border-width: day.selected ? 1.5px : 1px;
+                                                border-color: day.selected ? ManagementTokens.blue : Palette.border.with-alpha(0.3);
+                                                background: day.selected ? ManagementTokens.blue.with-alpha(0.12)
+                                                    : dtouch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+                                                VerticalLayout {
+                                                    padding-left: 10px; padding-right: 10px;
+                                                    alignment: center;
+                                                    spacing: 1px;
+                                                    Text { text: day.date; font-weight: 600; font-size: 13px; }
+                                                    Caption {
+                                                        text: day.summary;
+                                                        wrap: no-wrap;
+                                                        overflow: elide;
+                                                        color: day.abnormal > 0 ? ManagementTokens.orange : Palette.foreground.with-alpha(0.65);
+                                                    }
+                                                }
+                                                dtouch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.attendance-action("history-select", di, day.date); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 8px;
+                                    if !root.attendance-history-has-record: VerticalLayout {
+                                        alignment: center;
+                                        vertical-stretch: 1;
+                                        Caption {
+                                            text: root.attendance-history-selected-date == ""
+                                                ? "请在左侧选择日期，或点击「跳转日期」查看历史记录。"
+                                                : root.attendance-history-selected-date + " 暂无考勤记录。";
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                    if root.attendance-history-has-record: VerticalLayout {
+                                        spacing: 8px;
+                                        vertical-stretch: 1;
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            SectionTitle { text: root.attendance-history-selected-date; vertical-alignment: center; }
+                                            Caption {
+                                                text: "应到 " + root.attendance-history-expected + " · 实到 " + root.attendance-history-present + " · 请假 " + root.attendance-history-leave + " · 缺勤 " + root.attendance-history-absent + " · 早退 " + root.attendance-history-early;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle {}
+                                            Text { text: "迟到"; vertical-alignment: center; }
+                                            SpinBox {
+                                                width: 106px;
+                                                minimum: 0;
+                                                maximum: 200;
+                                                enabled: !root.history-only;
+                                                value: root.attendance-history-late;
+                                                edited(v) => { root.attendance-action("history-late", v, ""); }
+                                            }
+                                        }
+                                        if root.attendance-history-entries.length == 0: Caption { text: "该日无异常学生记录。"; }
+                                        ScrollView {
+                                            vertical-stretch: 1;
+                                            VerticalLayout {
+                                                spacing: 6px; alignment: start; padding-right: 8px;
+                                                for rec[hi] in root.attendance-history-entries: Card {
+                                                    height: 48px;
+                                                    HorizontalLayout {
+                                                        padding-left: 10px; padding-right: 8px; spacing: 8px;
+                                                        Text { text: rec.name; font-weight: 600; width: 96px; vertical-alignment: center; overflow: elide; }
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            ComboBox {
+                                                                width: 98px;
+                                                                model: ["请假", "缺勤", "迟到", "早退"];
+                                                                enabled: !root.history-only;
+                                                                current-index: rec.status;
+                                                                selected => { root.attendance-action("history-entry-status", hi, "" + self.current-index); }
+                                                            }
+                                                        }
+                                                        LineEdit {
+                                                            read-only: root.history-only;
+                                                            text: rec.note;
+                                                            placeholder-text: "备注（可选）";
+                                                            edited(t) => { root.attendance-action("history-entry-note", hi, t); }
+                                                        }
+                                                        if !root.history-only: IconButton { width: 30px; height: 30px; glyph: "\u{E74D}"; clicked => { root.attendance-action("history-delete-entry", hi, ""); } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if root.attendance-message != "": Text {
+                                            text: root.attendance-message;
+                                            wrap: word-wrap;
+                                            color: root.attendance-history-invalid ? ManagementTokens.red : ManagementTokens.blue;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Rectangle {}
+                                            Button { text: "重新载入"; clicked => { root.attendance-action("history-reload", 0, ""); } }
+                                            if !root.history-only: Button {
+                                                text: "保存该日修改";
+                                                primary: true;
+                                                enabled: root.attendance-history-dirty && !root.attendance-history-invalid;
+                                                clicked => { root.attendance-action("history-save", 0, ""); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !root.history-only && root.page == 13: VerticalLayout {
+                    padding: ManagementTokens.page-inset;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        PageTitle { text: "班级公告"; }
+                        Rectangle {}
+                        Caption { text: root.announcement-summary; vertical-alignment: center; }
+                        Rectangle { width: 12px; }
+                        Button {
+                            text: "新建公告";
+                            primary: true;
+                            enabled: !root.announcement-editing;
+                            clicked => { root.announcement-action("new", 0, ""); }
+                        }
+                    }
+                    if root.announcement-editing: Card {
+                        min-height: 248px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "公告标题"; width: 72px; vertical-alignment: center; font-weight: 600; }
+                                LineEdit {
+                                    text <=> root.announcement-edit-title;
+                                    placeholder-text: "1–40 个字符，如：期中考试安排";
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "公告正文"; width: 72px; vertical-alignment: top; font-weight: 600; }
+                                TextEdit {
+                                    height: 84px;
+                                    text <=> root.announcement-edit-body;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Switch {
+                                    text: "置顶显示";
+                                    checked <=> root.announcement-edit-pinned;
+                                }
+                                Text { text: "重要程度"; vertical-alignment: center; }
+                                ComboBox {
+                                    width: 110px;
+                                    model: ["普通", "重要", "紧急"];
+                                    current-index <=> root.announcement-edit-priority;
+                                }
+                                Text { text: "开始"; vertical-alignment: center; }
+                                CourseDate {
+                                    width: 130px;
+                                    text: root.announcement-edit-start == "" ? "立即生效" : root.announcement-edit-start;
+                                    initial: root.announcement-edit-start-number;
+                                    today: root.announcement-today;
+                                    picked(t) => { root.announcement-action("edit-start", 0, t); }
+                                }
+                                Button {
+                                    text: "清空";
+                                    enabled: root.announcement-edit-start != "";
+                                    clicked => { root.announcement-action("clear-start", 0, ""); }
+                                }
+                                Text { text: "截止"; vertical-alignment: center; }
+                                CourseDate {
+                                    width: 130px;
+                                    text: root.announcement-edit-end == "" ? "长期有效" : root.announcement-edit-end;
+                                    initial: root.announcement-edit-end-number;
+                                    today: root.announcement-today;
+                                    picked(t) => { root.announcement-action("edit-end", 0, t); }
+                                }
+                                Button {
+                                    text: "清空";
+                                    enabled: root.announcement-edit-end != "";
+                                    clicked => { root.announcement-action("clear-end", 0, ""); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle {}
+                                Button { text: "取消"; clicked => { root.announcement-action("cancel-edit", 0, ""); } }
+                                Button {
+                                    text: "应用条目";
+                                    primary: true;
+                                    clicked => { root.announcement-action("apply-edit", 0, ""); }
+                                }
+                            }
+                        }
+                    }
+                    if root.announcement-items.length == 0 && !root.announcement-editing: Caption {
+                        text: "还没有班级公告，点击右上角「新建公告」添加通知。";
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 6px; alignment: start; padding-right: 12px;
+                            for item[i] in root.announcement-items: Card {
+                                height: 68px;
+                                border-color: root.announcement-selected == i ? ManagementTokens.blue : Palette.border.with-alpha(0.35);
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 10px; spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Pill {
+                                            text: item.status;
+                                            tone: item.pinned ? 2 : item.active ? 1 : 0;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text { text: item.title; font-weight: 600; overflow: elide; }
+                                        Caption { text: item.date-range + " · " + item.summary; wrap: no-wrap; overflow: elide; }
+                                    }
+                                    Button {
+                                        text: item.pinned ? "取消置顶" : "置顶";
+                                        enabled: !root.announcement-editing;
+                                        clicked => { root.announcement-action("toggle-pin", i, ""); }
+                                    }
+                                    Button {
+                                        text: "编辑";
+                                        enabled: !root.announcement-editing;
+                                        clicked => { root.announcement-action("edit", i, ""); }
+                                    }
+                                    Button {
+                                        text: root.announcement-pending == "delete-" + i ? "确认删除" : "删除";
+                                        enabled: !root.announcement-editing;
+                                        clicked => { root.announcement-action("delete", i, ""); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.announcement-message != "": Text {
+                        text: root.announcement-message;
+                        wrap: word-wrap;
+                        color: root.announcement-invalid ? ManagementTokens.red : ManagementTokens.blue;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {}
+                        if root.announcement-pending != "": Button { text: "取消删除"; clicked => { root.announcement-action("cancel-delete", 0, ""); } }
+                        Button { text: "重新载入"; clicked => { root.announcement-action("reload", 0, ""); } }
+                        Button {
+                            text: "保存公告";
+                            primary: true;
+                            enabled: root.announcement-dirty && !root.announcement-invalid && !root.announcement-editing;
+                            clicked => { root.announcement-action("save", 0, ""); }
+                        }
+                    }
+                }
                 Page {
                     active: root.page == 0;
                     HorizontalLayout {
-                        PageTitle { text: @tr("My widgets"); }
+                        PageTitle { text: @tr("Desktop widgets"); }
                         Rectangle { }
                         VerticalLayout {
                             alignment: center;
@@ -1603,6 +3222,13 @@ export component PanelWindow inherits Window {
                                 clicked => { root.edit-layout(); }
                             }
                         }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Button { text: "添加组件"; primary: true; clicked => { root.page = 1; } }
+                        Button { text: @tr("Store"); clicked => { root.open-store(); } }
+                        Button { text: @tr("Packages"); clicked => { root.page = 2; } }
                     }
                     Caption {
                         text: @tr("The widgets on your desktop. Arrange them in Edit layout (Ctrl+Alt+V); your windows step aside while you do.");
@@ -1628,13 +3254,15 @@ export component PanelWindow inherits Window {
                         }
                     }
                     for item in root.instances: Card {
-                        height: 76px;
+                        height: 86px;
                         HorizontalLayout {
                             padding: 8px;
                             padding-right: 12px;
                             spacing: 14px;
                             PreviewWell {
-                                width: 104px;
+                                width: 124px;
+                                inset: 0px;
+                                light: !ManagementTokens.dark;
                                 source: item.preview;
                             }
                             VerticalLayout {
@@ -1664,6 +3292,7 @@ export component PanelWindow inherits Window {
                 Page {
                     active: root.page == 1;
                     HorizontalLayout {
+                        IconButton { glyph: "\u{E72B}"; clicked => { root.page = 0; } }
                         PageTitle { text: @tr("Add widgets"); }
                         Rectangle { }
                         VerticalLayout {
@@ -1810,6 +3439,7 @@ export component PanelWindow inherits Window {
                 Page {
                     active: root.page == 2;
                     HorizontalLayout {
+                        IconButton { glyph: "\u{E72B}"; clicked => { root.page = 0; } }
                         PageTitle { text: @tr("Packages"); }
                         Rectangle { }
                         VerticalLayout {
@@ -1860,16 +3490,10 @@ export component PanelWindow inherits Window {
 
                 Page {
                     active: root.page == 3;
-                    PageTitle { text: @tr("General & security"); }
-                    VerticalLayout {
-                        spacing: 12px;
-                        Text { text: "管理员安全"; font-size: 16px; font-weight: 600; }
-                        Caption { text: "管理操作空闲 5 分钟后自动锁定。重启后需要重新验证密码。"; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            Button { text: "修改管理员密码"; clicked => { root.security-change(); } }
-                            Button { text: "立即锁定"; clicked => { root.security-lock(); } }
-                        }
+                    HorizontalLayout {
+                        PageTitle { text: @tr("General settings"); }
+                        Rectangle {}
+                        Button { text: "关于 ClassWidget"; clicked => { root.page = 8; } }
                     }
                     Rectangle { height: 8px; }
                     Card {
@@ -2013,38 +3637,39 @@ export component PanelWindow inherits Window {
                     Caption { text: root.settings-subtitle; }
                     Rectangle { height: 8px; }
                     PreviewWell {
-                        height: 200px;
+                        height: root.settings-sync-note != "" ? 160px : 200px;
                         source: root.settings-preview;
-                        light: root.settings-preview-light;
+                        light: root.settings-sync-note != "" ? !ManagementTokens.dark : root.settings-preview-light;
                         opacity: root.settings-preview-busy ? 0.6 : 1;
                         animate opacity { duration: 180ms; }
                     }
-                    Rectangle { height: 8px; }
-                    if root.settings-sync-note != "": Card {
-                        min-height: 58px;
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: 10px;
-                            padding-bottom: 10px;
-                            spacing: 12px;
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-                                Text {
-                                    text: root.settings-sync-note;
-                                    wrap: word-wrap;
+                    if root.settings-countdown: Card {
+                        VerticalLayout {
+                            padding: 16px; spacing: 8px;
+                            SectionTitle { text: "班级倒计时"; }
+                            if root.countdown-cards.length == 0: Caption { text: root.countdown-help; }
+                            for card in root.countdown-cards: HorizontalLayout {
+                                spacing: 8px;
+                                choice := ComboBox {
+                                    min-width: 150px;
+                                    horizontal-stretch: 1;
+                                    model: root.countdown-names;
+                                    current-index: card.selection;
                                 }
-                            }
-                            if root.settings-sync-action != "": VerticalLayout {
-                                alignment: center;
                                 Button {
-                                    text: root.settings-sync-action;
+                                    text: "应用";
                                     primary: true;
-                                    clicked => { root.open-settings-target(); }
+                                    enabled: !root.campus-busy && choice.current-index >= 0 && choice.current-index != card.selection;
+                                    clicked => { root.campus-link(card.guard,root.countdown-ids[choice.current-index]); }
                                 }
                             }
+                            if root.campus-message != "": Caption { text: root.campus-message; color: ManagementTokens.blue; }
                         }
+                    }
+                    if root.settings-sync-note != "": HorizontalLayout {
+                        spacing: 8px;
+                        Caption { text: root.settings-sync-note; vertical-alignment: center; horizontal-stretch: 1; }
+                        if root.settings-sync-action != "": Button { text: root.settings-sync-action; clicked => { root.open-settings-target(); } }
                     }
                     for row in root.settings: VerticalLayout {
                         spacing: 4px;
@@ -2146,10 +3771,11 @@ export component PanelWindow inherits Window {
                         text: root.detail.description != "" ? root.detail.description + " · " + root.detail.pack : root.detail.pack;
                     }
                     Rectangle { height: 8px; }
-                    PreviewWell {
+                    if root.detail-teaching: Caption { text: root.detail-preview.width == 0 ? "添加后可预览本机显示效果。" : "本机当前组件预览"; }
+                    if !root.detail-teaching || root.detail-preview.width > 0: PreviewWell {
                         height: 300px;
                         source: root.detail-preview;
-                        light: root.detail-light;
+                        light: root.detail-teaching ? !ManagementTokens.dark : root.detail-light;
                         opacity: root.detail-busy ? 0.55 : 1;
                         animate opacity { duration: 180ms; }
                     }
@@ -2189,6 +3815,7 @@ export component PanelWindow inherits Window {
                 Page {
                     active: root.page == 6;
                     HorizontalLayout {
+                        IconButton { glyph: "\u{E72B}"; clicked => { root.page = 0; } }
                         PageTitle { text: @tr("Store"); }
                         Rectangle { }
                         VerticalLayout {
@@ -2300,7 +3927,11 @@ export component PanelWindow inherits Window {
 
                 Page {
                     active: root.page == 8;
-                    PageTitle { text: "关于 ClassWidget"; }
+                    HorizontalLayout {
+                        PageTitle { text: "关于 ClassWidget"; }
+                        Rectangle {}
+                        Button { text: "返回常规设置"; clicked => { root.page = 3; } }
+                    }
                     Rectangle { height: 16px; }
                     Image { source: @image-url("../../../assets/classwidget/classwidget-128.png"); width: 72px; height: 72px; }
                     Text { text: "ClassWidget"; font-size: 22px; font-weight: 600; }
@@ -2498,6 +4129,326 @@ export component PanelWindow inherits Window {
                                     overflow: elide;
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.history-only && root.duty-count-edit-name != "": Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000070;
+            TouchArea { clicked => { root.duty-action("close-count-editor", 0, ""); } }
+            Card {
+                width: 340px;
+                height: 160px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 14px;
+                    Text {
+                        text: root.duty-count-edit-name + " · 组长履职次数";
+                        font-size: 16px;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        Button {
+                            text: "-1";
+                            width: 48px;
+                            enabled: root.duty-count-edit-value > 0;
+                            clicked => { root.duty-action("step-leader-count", -1, root.duty-count-edit-name); }
+                        }
+                        SpinBox {
+                            width: 132px;
+                            minimum: 0;
+                            maximum: 9999;
+                            value: root.duty-count-edit-value;
+                            edited(v) => { root.duty-action("set-leader-count", v, root.duty-count-edit-name); }
+                        }
+                        Button {
+                            text: "+1";
+                            width: 48px;
+                            enabled: root.duty-count-edit-value < 9999;
+                            clicked => { root.duty-action("step-leader-count", 1, root.duty-count-edit-name); }
+                        }
+                    }
+                    HorizontalLayout {
+                        Rectangle {}
+                        Button {
+                            text: "完成";
+                            primary: true;
+                            clicked => { root.duty-action("close-count-editor", 0, ""); }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.history-only && root.duty-day-dialog != "": Rectangle {
+            width: 100%; height: 100%; background: #00000070;
+            TouchArea {}
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape || (event.text == Key.Return && root.duty-day-dialog == "confirm-leave")) {
+                        root.duty-action("daily-cancel", 0, ""); return accept;
+                    }
+                    return reject;
+                }
+            }
+            Card {
+                width: min(490px, parent.width - 32px);
+                height: min(270px, parent.height - 32px);
+                x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+                VerticalLayout {
+                    padding: 16px; spacing: 8px;
+                    SectionTitle { text: root.duty-day-dialog-title; }
+                    Caption { text: root.duty-day-dialog-body; wrap: word-wrap; }
+                    if root.duty-day-dialog == "skip": LineEdit {
+                        placeholder-text: "输入学号或姓名";
+                        edited(value) => { root.duty-action("daily-search", 0, value); }
+                    }
+                    if root.duty-day-dialog-options.length > 0: ComboBox {
+                        model: root.duty-day-dialog-options;
+                        current-index: root.duty-day-dialog-index;
+                        selected => { root.duty-action("daily-option", self.current-index, ""); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    if !root.history-only && root.duty-message != "": Text { text: root.duty-message; wrap: word-wrap; color: ManagementTokens.red; }
+                    HorizontalLayout {
+                        spacing: 8px; Rectangle {}
+                        Button { text: "取消"; primary: root.duty-day-dialog == "confirm-leave"; clicked => { root.duty-action("daily-cancel", 0, ""); } }
+                        Button {
+                            text: root.duty-day-dialog == "override" ? "应用到当天"
+                                : root.duty-day-dialog == "confirm-leave" ? "确认继续"
+                                : root.duty-day-dialog == "undo" ? "确认撤销" : "确认";
+                            primary: root.duty-day-dialog != "confirm-leave";
+                            enabled: root.duty-day-dialog != "skip" || root.duty-day-dialog-options.length > 0;
+                            clicked => { root.duty-action("daily-apply", 0, ""); }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.history-only && root.duty-board-dialog != "": Rectangle {
+            width: 100%; height: 100%; background: #00000070;
+            TouchArea {}
+            Card {
+                width: min(600px, parent.width - 36px); height: min(root.duty-board-dialog == "convert" || root.duty-board-dialog == "batch" ? 540px : 330px, parent.height - 36px);
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                VerticalLayout {
+                    padding: 16px; spacing: 8px;
+                    SectionTitle { text: root.duty-board-dialog-title; }
+                    if root.duty-board-dialog == "convert": ScrollView {
+                        vertical-stretch: 1;
+                        content-width: self.visible-width;
+                        VerticalLayout { width: parent.width; Caption { text: root.duty-board-dialog-body; wrap: word-wrap; } }
+                    }
+                    if root.duty-board-dialog != "convert": Caption { text: root.duty-board-dialog-body; wrap: word-wrap; }
+                    if root.duty-board-dialog == "group" || root.duty-board-dialog == "area": LineEdit {
+                        text: root.duty-board-dialog-text;
+                        placeholder-text: root.duty-board-dialog == "area" ? "清洁区域" : "分组名称";
+                        edited(t) => { root.duty-action("board-dialog-text", 0, t); }
+                    }
+                    if root.duty-board-dialog == "leader": ComboBox {
+                        model: ["指定固定组长", "按组内顺序轮流", "按最少次数"];
+                        current-index: root.duty-board-dialog-index;
+                        selected => { root.duty-action("board-dialog-index", self.current-index, ""); }
+                    }
+                    if root.duty-board-dialog == "leader": ComboBox {
+                        model: root.duty-board-dialog-labels;
+                        current-index: root.duty-board-captain-index;
+                        selected => { root.duty-action("board-dialog-captain", self.current-index, ""); }
+                    }
+                    if (root.duty-board-dialog == "group" || root.duty-board-dialog == "move") && root.duty-board-dialog-options.length > 0: ComboBox {
+                        model: root.duty-board-dialog-labels;
+                        current-index: root.duty-board-dialog-index;
+                        selected => { root.duty-action("board-dialog-index", self.current-index, ""); }
+                    }
+                    if root.duty-board-dialog == "batch": ScrollView {
+                        vertical-stretch: 1; content-width: self.visible-width;
+                        VerticalLayout {
+                            width: parent.width; spacing: 4px;
+                            for option[i] in root.duty-board-dialog-options: Button {
+                                text: (option.selected ? "✓  " : "     ") + option.label;
+                                primary: option.selected;
+                                clicked => { root.duty-action("board-dialog-toggle", i, ""); }
+                            }
+                        }
+                    }
+                    if root.duty-board-dialog != "batch" && root.duty-board-dialog != "convert": Rectangle { vertical-stretch: 1; }
+                    if !root.history-only && root.duty-message != "": Text { text: root.duty-message; color: ManagementTokens.red; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if root.duty-board-dialog == "group" && root.duty-board-can-add && root.duty-board-dialog-options.length > 0: Button { text: "删除分组"; clicked => { root.duty-action("board-dialog-delete", 0, ""); } }
+                        Rectangle {}
+                        Button { text: "取消"; clicked => { root.duty-action("board-cancel", 0, ""); } }
+                        Button { text: "应用到草稿"; primary: true; clicked => { root.duty-action("board-dialog-apply", 0, ""); } }
+                    }
+                }
+            }
+        }
+        if !root.history-only && root.duty-batch-counts-open: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000070;
+            TouchArea { clicked => { root.duty-action("close-batch-counts", 0, ""); } }
+            Card {
+                width: Math.min(620px, parent.width - 48px);
+                height: Math.min(440px, parent.height - 48px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "批量设置履职次数"; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                        Rectangle {}
+                        Button { text: root.duty-pending == "clear-counts" ? "确认全部清零" : "全部清零"; clicked => { root.duty-action("clear-leader-counts", 0, ""); } }
+                        Button { text: "对齐最小值"; clicked => { root.duty-action("align-min-leader-counts", 0, ""); } }
+                        Button { text: "完成"; primary: true; clicked => { root.duty-action("close-batch-counts", 0, ""); } }
+                    }
+                    Caption { text: "调整累计组长次数，保存后生效。清零保留已有履职记录。"; }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            padding-right: 10px;
+                            for grp in root.duty-groups: Card {
+                                height: batch-col.preferred-height;
+                                batch-col := VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 8px;
+                                    Text { text: grp.name; font-weight: 600; }
+                                    if grp.members.length == 0: Caption { text: "暂无成员"; }
+                                    for m in grp.members: HorizontalLayout {
+                                        spacing: 10px;
+                                        height: 32px;
+                                        Text { text: m.name; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                        SpinBox {
+                                            width: 128px;
+                                            minimum: 0;
+                                            maximum: 9999;
+                                            value: m.count;
+                                            edited(v) => { root.duty-action("set-leader-count", v, m.name); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.history-only && root.duty-picker-open: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #00000070;
+            TouchArea { clicked => { root.duty-action("picker-cancel", 0, ""); } }
+            Card {
+                width: Math.min(680px, parent.width - 48px);
+                height: Math.min(440px, parent.height - 48px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "选择值日成员"; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                        Caption { text: root.duty-picker-title; vertical-alignment: center; }
+                        Rectangle {}
+                        Pill { text: "已选 " + root.duty-picker-selected-count + " 人"; tone: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SearchBox {
+                            horizontal-stretch: 1;
+                            placeholder: "搜索学号或姓名";
+                            text <=> root.duty-picker-query;
+                            edited(t) => { root.duty-action("picker-query", 0, t); }
+                        }
+                        Switch {
+                            text: "隐藏已分组学生";
+                            checked <=> root.duty-picker-hide-assigned;
+                            toggled => { root.duty-action("picker-hide-assigned", self.checked ? 1 : 0, ""); }
+                        }
+                        Button {
+                            text: "清空本栏";
+                            clicked => { root.duty-action("picker-clear", 0, ""); }
+                        }
+                    }
+                    if root.duty-picker-items.length == 0: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        Caption { text: "没有符合条件的学生。"; horizontal-alignment: center; }
+                    }
+                    if root.duty-picker-items.length > 0: ScrollView {
+                        vertical-stretch: 1;
+                        Rectangle {
+                            property <length> p-gap: 8px;
+                            property <int> p-cols: Math.max(3, Math.floor((self.width + self.p-gap) / (152px + self.p-gap)));
+                            property <length> p-cw: (self.width - (self.p-cols - 1) * self.p-gap) / self.p-cols;
+                            property <length> p-ch: 42px;
+                            height: Math.ceil(root.duty-picker-items.length / self.p-cols) * (self.p-ch + self.p-gap);
+                            for item[pi] in root.duty-picker-items: Rectangle {
+                                x: Math.mod(pi, p-cols) * (p-cw + p-gap);
+                                y: Math.floor(pi / p-cols) * (p-ch + p-gap);
+                                width: p-cw;
+                                height: p-ch;
+                                border-radius: 8px;
+                                border-width: item.selected ? 2px : 1px;
+                                border-color: item.selected ? ManagementTokens.blue : Palette.border.with-alpha(0.45);
+                                background: item.selected ? ManagementTokens.blue.with-alpha(0.14)
+                                    : ptouch.has-hover ? Palette.foreground.with-alpha(0.06)
+                                    : Palette.control-background;
+                                opacity: item.other-group != "" && !item.selected ? 0.70 : 1.0;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+                                    if item.selected: Glyph {
+                                        text: "\u{E73E}";
+                                        font-size: 12px;
+                                        width: 14px;
+                                        color: ManagementTokens.blue;
+                                    }
+                                    Text {
+                                        text: item.id + " " + item.name;
+                                        font-size: 13px;
+                                        font-weight: item.selected ? 600 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+                                    if item.other-group != "": VerticalLayout {
+                                        alignment: center;
+                                        Pill { text: item.other-group; tone: 0; }
+                                    }
+                                }
+                                ptouch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.duty-action("picker-toggle", pi, item.label); }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Caption { text: root.duty-message != "" ? root.duty-message : "灰色标注表示已有分工"; vertical-alignment: center; wrap: word-wrap; }
+                        Rectangle {}
+                        Button { text: "取消"; clicked => { root.duty-action("picker-cancel", 0, ""); } }
+                        Button {
+                            text: "确定（" + root.duty-picker-selected-count + "人）";
+                            primary: true;
+                            clicked => { root.duty-action("picker-confirm", 0, ""); }
                         }
                     }
                 }

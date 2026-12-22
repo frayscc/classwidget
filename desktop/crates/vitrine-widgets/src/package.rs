@@ -83,8 +83,8 @@ fn unique_suffix() -> String {
 }
 
 /// Safely extracts `archive` into `dest` (which must exist and be empty).
-fn extract(archive: &Path, dest: &Path) -> Result<()> {
-    let mut zip = ZipArchive::new(File::open(archive)?)?;
+fn extract(archive: impl Read + std::io::Seek, dest: &Path) -> Result<()> {
+    let mut zip = ZipArchive::new(archive)?;
     if zip.len() > MAX_FILES {
         return archive_err(format!("too many entries ({} > {MAX_FILES})", zip.len()));
     }
@@ -176,6 +176,13 @@ pub struct PreparedInstall {
 }
 
 pub fn prepare_install(archive: &Path, packages_dir: &Path) -> Result<PreparedInstall> {
+    prepare_reader(File::open(archive)?, packages_dir)
+}
+
+pub fn prepare_reader(
+    archive: impl Read + std::io::Seek,
+    packages_dir: &Path,
+) -> Result<PreparedInstall> {
     std::fs::create_dir_all(packages_dir)?;
     let tmp = TempDir(packages_dir.join(format!(".install-{}", unique_suffix())));
     std::fs::create_dir(&tmp.0)?;

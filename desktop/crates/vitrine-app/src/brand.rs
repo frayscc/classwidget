@@ -1,2 +1,2 @@
 //! Product identity is independent from the compatible upstream engine version.
-pub const VERSION: &str = "0.4.2";
+pub const VERSION: &str = "0.7.1";

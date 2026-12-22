@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { scheduleListLayout } from "../schedule/src/layout.ts";
+import { scheduleListLayout } from "../src/schedule/layout.ts";
 import { hostInstance } from "./host-harness.ts";
 
 test("list capacity uses only visible header/footer and reserves a hint only for real overflow", () => {
@@ -26,11 +26,14 @@ test("list capacity uses only visible header/footer and reserves a hint only for
 test("actual Schedule shows lesson 10 of eleven at 4x13, but warns when genuinely too short", async () => {
  const lessons=Array.from({length:11},(_,i)=>({id:String(i),subject:`测试课程${i}`,start:`${String(i+7).padStart(2,"0")}:00`,end:`${String(i+7).padStart(2,"0")}:40`}));
  const days=Object.fromEntries([1,2,3,4,5].map(d=>[d,lessons]));
- const bundle=readFileSync(new URL("../schedule/dist/widgets/schedule/index.js",import.meta.url),"utf8");
+ const bundle=readFileSync(new URL("../dist/widgets/schedule/index.js",import.meta.url),"utf8");
  const h=await hostInstance(bundle,{firstWeekStart:"2026-08-31",dataJson:JSON.stringify({version:1,odd:days,even:days,exceptions:[]})},{width:280,height:928},{time:new Date(2026,11,7,8,10).getTime()});
  assert.match(h.text(),/测试课程1017:00–17:40/);
  assert.doesNotMatch(h.text(),/请增大组件/);
  await h.event("resize",{width:280,height:856});
+ assert.match(h.text(),/测试课程1017:00–17:40/);
+ assert.doesNotMatch(h.text(),/请增大组件/);
+ await h.event("resize",{width:280,height:712});
  assert.doesNotMatch(h.text(),/测试课程1017:00–17:40/);
  assert.match(h.text(),/共11节 · 请增大组件/);
  await h.event("resize",{width:280,height:928});

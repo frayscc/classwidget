@@ -1,0 +1,97 @@
+x-app: &app
+  image: ${SERVER_IMAGE:?pin SERVER_IMAGE}
+  environment:
+    CW_DB_HOST: db
+    CW_DB_PORT: "5432"
+    CW_DB_NAME: ${CW_DB_NAME:-classwidget}
+    CW_DB_USER: classwidget_app
+    CW_DB_PASSWORD_FILE: /run/secrets/app_db_password
+    CW_SCHOOL_ID: ${CW_SCHOOL_ID:?set CW_SCHOOL_ID}
+    CW_ORIGIN: https://${CW_HOST:?set CW_HOST}
+    CW_LISTEN: 0.0.0.0
+    CW_PORT: "4100"
+  secrets: [app_db_password]
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:17.12-bookworm}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: campus_dba
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      CW_DB_NAME: ${CW_DB_NAME:-classwidget}
+    secrets: [db_admin_password, app_db_password]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-classwidget.sh:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U campus_dba -d postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 25s
+
+  server:
+    <<: *app
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      backend: {}
+      upstream:
+        aliases: [cw-pilot-api]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4100/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+  admin:
+    <<: *app
+    profiles: ["tools"]
+    command: ["node","dist/cli.js","migrate"]
+    networks: [backend]
+
+  cw-pilot-studio:
+    image: ${STUDIO_IMAGE:?pin STUDIO_IMAGE}
+    restart: unless-stopped
+    environment:
+      CW_HOST: ${CW_HOST:?set CW_HOST}
+      CW_NPM_IP: ${CW_NPM_IP:?set NPM IPv4}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+      - edge_config:/config
+    networks:
+      upstream: {}
+      npm: {}
+    depends_on:
+      server:
+        condition: service_healthy
+
+secrets:
+  db_admin_password:
+    file: ./secrets/db-admin-password
+  app_db_password:
+    file: ./secrets/db-app-password
+
+networks:
+  backend:
+    internal: true
+  upstream:
+    internal: true
+  npm:
+    external: true
+    name: ${CW_NPM_NETWORK:?set NPM network}
+
+volumes:
+  database:
+  edge_data:
+  edge_config:

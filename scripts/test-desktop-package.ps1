@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
@@ -6,7 +6,9 @@ $projectRoot=Split-Path -Parent $PSScriptRoot
 $id='ClassWidgetTest'+[guid]::NewGuid().ToString('N')
 $fixture=Join-Path $projectRoot ".local\desktop\$id"
 $target=Join-Path $fixture '安装 测试'
-$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.4.2'
+$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.7.1'
+& node (Join-Path $PSScriptRoot 'verify-desktop-package.mjs')
+if($LASTEXITCODE -ne 0){throw 'Windows package verification failed'}
 $key="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $shortcuts=Join-Path ([Environment]::GetFolderPath('Programs')) $id
@@ -23,7 +25,7 @@ if($body.Contains('"ClassWidgetDesktopHost"') -or $body.Contains('$LOCALAPPDATA\
 $body | Set-Content -LiteralPath $script -Encoding utf8
 & (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe') /V2 /INPUTCHARSET UTF8 "/DSOURCE_DIR=$stage" "/DOUTPUT_DIR=$fixture" $script
 if($LASTEXITCODE -ne 0){throw 'Fixture compile failed'}
-$installer=Join-Path $fixture 'ClassWidget-0.4.2-Setup.exe'
+$installer=Join-Path $fixture 'ClassWidget-0.7.1-Setup.exe'
 $binary=Join-Path $target 'ClassWidget.exe'
 $expected=(Get-FileHash -LiteralPath (Join-Path $stage 'ClassWidget.exe')).Hash
 try {
@@ -33,7 +35,14 @@ try {
             if($p.ExitCode -ne 0 -or (Get-ItemProperty -LiteralPath $key).InstallLocation -ne $target){throw 'Unexpected installer result'}
             if((Get-FileHash -LiteralPath $binary).Hash -ne $expected -or (Get-Item $binary).VersionInfo.ProductName -ne 'ClassWidget'){throw 'Payload mismatch'}
             if(-not (Test-Path -LiteralPath (Join-Path $shortcuts 'ClassWidget.lnk'))){throw 'Shortcut missing'}
+            $packDir=Join-Path $target 'packs'
+            $installedPacks=@(Get-ChildItem -LiteralPath $packDir -Filter '*.vitrine')
+            if($installedPacks.Count -ne 1 -or $installedPacks[0].Name -ne 'teaching-0.7.1.vitrine'){throw 'Unexpected teaching package list'}
+            if((Get-FileHash $installedPacks[0].FullName).Hash -ne (Get-FileHash (Join-Path $stage 'packs\teaching-0.7.1.vitrine')).Hash){throw 'Pack checksum mismatch'}
             if($pass -eq 1){
+                foreach($old in 'school-calendar-0.2.2','countdown-0.2.2','schedule-0.2.4','teaching-0.5.0','teaching-0.5.1','teaching-0.5.2','teaching-0.5.3','teaching-0.5.4','teaching-0.5.5','teaching-0.6.0','teaching-0.6.1','teaching-0.7.0'){
+                    Set-Content -LiteralPath (Join-Path $packDir "$old.vitrine") -Value 'legacy test stub'
+                }
                 if((Get-Item $runKey).GetValue($id)){throw 'Autostart enabled without consent'}
                 Set-ItemProperty $runKey -Name $id -Value ('"'+$binary+'"')
                 Set-Content -LiteralPath (Join-Path $target 'keep.txt') -Value 'preserve'
@@ -44,6 +53,7 @@ try {
         if($mode -eq 'other'){Set-ItemProperty $runKey -Name $id -Value 'other-installation'}
         $p=Start-Process -FilePath (Join-Path $target 'Uninstall.exe') -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
         if($p.ExitCode -ne 0 -or (Test-Path $key) -or (Test-Path $binary) -or (Test-Path $shortcuts)){throw 'Uninstall failed'}
+        if(Test-Path -LiteralPath $packDir){throw 'Teaching package left after uninstall'}
         if((Get-Content -LiteralPath (Join-Path $target 'keep.txt')) -ne 'preserve'){throw 'Unknown file lost'}
         $value=(Get-Item $runKey).GetValue($id)
         if($mode -eq 'other'){if($value -ne 'other-installation'){throw 'Unrelated startup command removed'}}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 220">
+  <ellipse cx="125" cy="186" rx="92" ry="10" fill="#437eda" opacity=".13"/>
+  <rect x="36" y="56" width="148" height="120" rx="17" fill="#195abe"/>
+  <rect x="36" y="51" width="148" height="117" rx="17" fill="#3579dc"/>
+  <path d="M36 87V68q0-17 17-17h114q17 0 17 17v19z" fill="#639ff8"/>
+  <path d="M70 40v25m78-25v25" stroke="#195abe" stroke-width="11" stroke-linecap="round"/>
+  <g fill="#b6dcff"><rect x="57" y="101" width="19" height="15" rx="4"/><rect x="89" y="101" width="19" height="15" rx="4"/><rect x="121" y="101" width="19" height="15" rx="4"/><rect x="57" y="128" width="19" height="15" rx="4"/><rect x="89" y="128" width="19" height="15" rx="4"/></g>
+  <circle cx="169" cy="143" r="39" fill="#195abe"/>
+  <circle cx="169" cy="138" r="37" fill="#ffbf53"/>
+  <path d="M148 135a22 22 0 0 1 37-12l5 6m-12 0h12v-12m1 24a22 22 0 0 1-37 12l-5-6m12 0h-12v12" fill="none" stroke="#b55b17" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M195 24l5 13 13 5-13 5-5 13-5-13-13-5 13-5zM24 98l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="#5898fa"/>
+  <circle cx="106" cy="22" r="6" fill="#ffbc50"/>
+</svg>

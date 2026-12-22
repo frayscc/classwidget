@@ -1,0 +1,25 @@
+{
+  "baseline": {"start":"2026-08-31","end":"2027-01-15","schoolDays":100,"distribution":[15,15,14,14,14,14,14]},
+  "exceptions": [
+    {"type":"cancel","date":"2026-12-18"},
+    {"type":"makeup","date":"2026-12-19","sourceWeekday":1,"sourceParity":"even"}
+  ],
+  "makeup": {
+    "date": "2026-12-19",
+    "weekly": "g1",
+    "alternating": "g6",
+    "continuous": {"anchor":"2026-12-17","expected":"g2","followingDate":"2026-12-21","following":"g3"}
+  },
+  "betweenTerms": {"date":"2027-01-20","state":"outsideTerm"},
+  "nextTerm": {"firstMonday":"2027-02-22","date":"2027-02-22","expected":"g1"},
+  "sameSurname": {"students":["a-08","a-09"],"expected":"a-08"},
+  "multiPronunciation": {"students":["a-10","a-12"],"expected":"a-10"},
+  "leadingZero": {"numbers":["01","1","07"],"expected":["01","1","07"]},
+  "substitute": {"planned":"a-01","actual":"a-06","first":"2026-12-14","repeat":"2026-12-21","advance":"2026-12-28"},
+  "balance": {"studentId":"a-01","opening":4,"confirmed":5,"reversed":4,"zeroIsValid":true},
+  "mixedNumbers": {
+    "numbers": ["A02","10","2B","02","0002","2","00","0"],
+    "expected": ["0","00","0002","02","2","10","2B","A02"]
+  },
+  "compoundVsPolyphonic": {"students":["a-08","a-11"],"expected":"a-11"}
+}

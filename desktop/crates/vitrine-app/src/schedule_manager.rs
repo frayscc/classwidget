@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
-use vitrine_widgets::layout::{Instance, Layout};
+use vitrine_widgets::layout::Instance;
+#[cfg(test)]
+use vitrine_widgets::layout::Layout;
 
 pub fn matches(i: &Instance) -> bool {
-    i.package == "dev.classwidget.schedule" && i.widget == "schedule"
+    crate::data_core::is_schedule(&i.package, &i.widget)
 }
 
 pub const KEYS: [&str; 5] = [
@@ -30,7 +32,7 @@ pub fn defaults() -> Value {
 
 // Embed the widget's pure parser, calendar and exception rules. No host bindings,
 // filesystem, network, or evaluating user input as JavaScript.
-fn model(input: Option<String>) -> Result<String, String> {
+pub(crate) fn model(input: Option<String>) -> Result<String, String> {
     let rt = rquickjs::Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(32 * 1024 * 1024);
     rt.set_max_stack_size(512 * 1024);
@@ -62,7 +64,7 @@ pub fn sample() -> Result<Value, String> {
     serde_json::from_str(&model(None)?).map_err(|e| e.to_string())
 }
 
-fn anchor(dir: &Path, id: &str) -> Option<Value> {
+pub(crate) fn anchor(dir: &Path, id: &str) -> Option<Value> {
     if id.contains(['/', '\\', ':']) {
         return None;
     }
@@ -100,7 +102,66 @@ pub fn term(dir: &Path, id: &str, settings: &Value, date: &str) -> Result<Term, 
     serde_json::from_str(&result).map_err(|_| result)
 }
 
+#[derive(Deserialize, PartialEq, Debug)]
+pub struct WeekState {
+    pub kind: String,
+    pub week: i32,
+    pub parity: String,
+    pub start: String,
+    pub end: String,
+    pub message: String,
+}
+
+pub(crate) fn term_from_fields(
+    first_week_start: &str,
+    last_week: i32,
+    last_week_end: &str,
+    fallback_current_week: i32,
+    date: &str,
+) -> Result<WeekState, String> {
+    let input = json!({
+        "settings": {
+            "dataJson": "",
+            "firstWeekStart": first_week_start,
+            "lastWeek": last_week,
+            "currentWeek": fallback_current_week,
+            "lastWeekEnd": last_week_end
+        },
+        "anchor": Value::Null,
+        "termOnly": true,
+        "today": date
+    });
+    let result = model(Some(input.to_string()))?;
+    serde_json::from_str(&result).map_err(|_| result)
+}
+
+pub(crate) fn validate_with_term(
+    data_json: &str,
+    first_week_start: &str,
+    last_week: i32,
+    last_week_end: &str,
+    fallback_current_week: i32,
+    date: &str,
+) -> Result<(), String> {
+    let error = model(Some(
+        json!({
+            "settings": {
+                "dataJson": data_json,
+                "firstWeekStart": first_week_start,
+                "lastWeek": last_week,
+                "currentWeek": fallback_current_week,
+                "lastWeekEnd": last_week_end
+            },
+            "anchor": Value::Null,
+            "today": date
+        })
+        .to_string(),
+    ))?;
+    if error.is_empty() { Ok(()) } else { Err(error) }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg(test)]
 pub enum CalendarSync {
     #[default]
     None,
@@ -114,6 +175,7 @@ pub enum CalendarSync {
 
 // Never persist the calculated week in layout.json. Independent classes may
 // share one desktop, so only supply a common term when all schedules agree.
+#[cfg(test)]
 pub fn calendar_sync(dir: &Path, layout: &Layout, date: &str) -> CalendarSync {
     let mut common: Option<(String, i32, i32, String)> = None;
     let mut count = 0usize;
@@ -154,6 +216,7 @@ pub fn calendar_sync(dir: &Path, layout: &Layout, date: &str) -> CalendarSync {
     }
 }
 
+#[cfg(test)]
 pub fn calendar_week(dir: &Path, layout: &Layout, date: &str) -> Option<(i32, i32)> {
     match calendar_sync(dir, layout, date) {
         CalendarSync::Synced { current, total, .. } => Some((current, total)),
@@ -187,6 +250,7 @@ impl Change {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn prepare(&self, dir: &Path) -> Result<Layout, String> {
         let mut layout = Layout::load(&dir.join("layout.json")).map_err(|e| e.to_string())?;
         let i = layout
@@ -262,95 +326,6 @@ pub enum BookOp {
     Capture(String, Value),
     Rename(usize, String),
     Delete(usize),
-}
-fn checked_name(name: &str) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 32 || name.chars().any(char::is_control) {
-        return Err("请填写 1 至 32 个字符的单行名称".into());
-    }
-    Ok(name.to_owned())
-}
-impl BookEdit {
-    pub fn prepare(self, dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>), String> {
-        let layout = Layout::load(&dir.join("layout.json")).map_err(|e| e.to_string())?;
-        let entry = layout
-            .instance(&self.id)
-            .filter(|i| matches(i))
-            .ok_or("课程表已移除")?;
-        let mut book = Book::load(dir, &self.id)?;
-        if book.revision != self.revision {
-            return Err("版本列表已变化，请重新载入".into());
-        }
-        let unique = |raw: &str, except: Option<usize>| -> Result<String, String> {
-            let name = checked_name(raw)?;
-            if book
-                .copies
-                .iter()
-                .enumerate()
-                .any(|(k, c)| Some(k) != except && c.name == name)
-            {
-                return Err("版本名称已存在".into());
-            }
-            Ok(name)
-        };
-        match self.op {
-            BookOp::Title(raw) => {
-                let title = checked_name(&raw)?;
-                for (n, i) in layout.instances.iter().filter(|i| matches(i)).enumerate() {
-                    if i.id != self.id && Book::load(dir, &i.id)?.label(n) == title {
-                        return Err("已有同名课程表".into());
-                    }
-                }
-                book.title = title;
-            }
-            BookOp::Capture(raw, original) => {
-                let name = unique(&raw, None)?;
-                if snapshot(entry) != original {
-                    return Err("课表已变化，请重新载入后再保存版本".into());
-                }
-                let mut settings = defaults();
-                for key in KEYS {
-                    if let Some(v) = original.get(key) {
-                        settings[key] = v.clone();
-                    }
-                }
-                if settings["dataJson"] == "" {
-                    settings["dataJson"] = json!(sample()?.to_string());
-                }
-                let change = Change {
-                    id: self.id.clone(),
-                    original,
-                    settings,
-                };
-                change.validate(dir)?;
-                let mut settings = change.settings;
-                settings["firstWeekStart"] = json!(term(dir, &self.id, &settings, &today())?.start);
-                book.copies.insert(
-                    0,
-                    CopyEntry {
-                        name,
-                        created: today(),
-                        settings,
-                    },
-                );
-            }
-            BookOp::Rename(index, raw) => {
-                let name = unique(&raw, Some(index))?;
-                book.copies.get_mut(index).ok_or("版本不存在")?.name = name;
-            }
-            BookOp::Delete(index) => {
-                if index >= book.copies.len() {
-                    return Err("版本不存在".into());
-                }
-                book.copies.remove(index);
-            }
-        }
-        book.revision = book.revision.checked_add(1).ok_or("版本号超出范围")?;
-        Ok((
-            book_path(dir, &self.id),
-            serde_json::to_vec(&book).map_err(|e| e.to_string())?,
-        ))
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -463,5 +438,27 @@ mod tests {
         assert!(c.prepare(&dir).is_err());
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn matches_accepts_legacy_and_unified_teaching_package() {
+        let legacy: Instance = serde_json::from_value(json!({
+            "id":"a","package":"dev.classwidget.schedule","widget":"schedule",
+            "monitor":"primary","x":0,"y":0,"w":6,"h":14
+        }))
+        .unwrap();
+        let unified: Instance = serde_json::from_value(json!({
+            "id":"b","package":"dev.classwidget.teaching","widget":"schedule",
+            "monitor":"primary","x":0,"y":0,"w":6,"h":14
+        }))
+        .unwrap();
+        let other: Instance = serde_json::from_value(json!({
+            "id":"c","package":"dev.classwidget.teaching","widget":"duty",
+            "monitor":"primary","x":0,"y":0,"w":4,"h":2
+        }))
+        .unwrap();
+        assert!(matches(&legacy));
+        assert!(matches(&unified));
+        assert!(!matches(&other));
     }
 }

@@ -3,8 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hostInstance } from "./host-harness.ts";
-import { sampleData } from "../schedule/src/defaults.ts";
-const bundle = readFileSync(new URL("../schedule/dist/widgets/schedule/index.js", import.meta.url), "utf8");
+import { sampleData } from "../src/schedule/defaults.ts";
+const bundle = readFileSync(new URL("../dist/widgets/schedule/index.js", import.meta.url), "utf8");
 const settings = { currentWeek: 15, firstWeekStart: "2026-08-31" };
 test("实际 bundle：课程状态、周一切换、独立周次校准与配置热更新", async () => {
   const a = await hostInstance(bundle, settings, { width: 424, height: 568 }, { time: new Date(2026, 11, 7, 8).getTime() });

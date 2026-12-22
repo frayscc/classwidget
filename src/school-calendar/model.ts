@@ -12,6 +12,22 @@ export function teachingProgress(current: unknown, total: unknown) {
     corrected: current !== currentWeek || total !== totalWeeks };
 }
 
+export type TeachingTerm = {
+  configured?: boolean;
+  kind?: "active" | "before" | "after" | "manual" | string;
+  currentWeek?: unknown;
+  totalWeeks?: unknown;
+  parity?: "odd" | "even";
+  firstWeekStart?: string;
+  lastWeekEnd?: string;
+  source?: string;
+};
+
+export function resolveTermWeeks(settings: { currentWeek?: unknown; totalWeeks?: unknown; _teaching?: { term?: TeachingTerm } }) {
+  const t = settings._teaching?.term;
+  return teachingProgress(t?.currentWeek ?? settings.currentWeek, t?.totalWeeks ?? settings.totalWeeks);
+}
+
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function localDate(date: Date, format: string, year = false): string {
   const text = format === "en" ? `${months[date.getMonth()]} ${date.getDate()}` : `${date.getMonth() + 1}月${date.getDate()}日`;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hostInstance as rawHostInstance } from "./host-harness.ts";
 
-const bundle = readFileSync(new URL("../countdown/dist/widgets/countdown/index.js", import.meta.url), "utf8");
+const bundle = readFileSync(new URL("../dist/widgets/countdown/index.js", import.meta.url), "utf8");
 test("Countdown bundle mounts, updates settings and themes, and isolates instances", async () => {
   const a = await hostInstance(bundle, { eventName: "期末考试", targetDate: "2026-12-11" });
   const b = await hostInstance(bundle, { eventName: "运动会", targetDate: "2026-12-12" });

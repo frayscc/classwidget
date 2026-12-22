@@ -38,6 +38,11 @@ pub fn gallery_path() -> PathBuf {
     data_dir().join("gallery.json")
 }
 
+/// Unified local Teaching Data Core (term, schedules, duty, attendance, announcements).
+pub fn teaching_data_path() -> PathBuf {
+    data_dir().join("teaching-data.json")
+}
+
 pub fn logs_dir() -> PathBuf {
     data_dir().join("logs")
 }
@@ -59,6 +64,8 @@ mod tests {
         );
         assert_eq!(layout_path(), d.join("layout.json"));
         assert_eq!(config_path(), d.join("settings.json"));
+        assert_eq!(gallery_path(), d.join("gallery.json"));
+        assert_eq!(teaching_data_path(), d.join("teaching-data.json"));
         assert_eq!(packages_dir(), d.join("packages"));
         assert_ne!(config_path(), d.join("config.json"));
         assert_eq!(logs_dir(), d.join("logs"));

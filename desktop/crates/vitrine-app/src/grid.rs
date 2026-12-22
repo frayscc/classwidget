@@ -43,6 +43,23 @@ impl Geometry {
     }
 
     pub fn for_monitor(grid: &GridConfig, m: &Monitor) -> Geometry {
+        // Classroom displays often use 150% Windows scaling at 1920×1080.
+        // Keep default cards at their design pixel size, independent of the
+        // management UI DPI. Saved cell coordinates and custom grids are intact.
+        if *grid == GridConfig::default()
+            && m.rect.right - m.rect.left == 1920
+            && m.rect.bottom - m.rect.top == 1080
+        {
+            return Geometry::new(
+                &GridConfig {
+                    cell: 64.,
+                    gap: 6.,
+                    margin: 8.,
+                },
+                m.work,
+                1.,
+            );
+        }
         Geometry::new(grid, m.work, m.scale)
     }
 
@@ -104,6 +121,51 @@ mod tests {
             bottom: (1032.0 * scale) as i32,
         };
         Geometry::new(&GridConfig::default(), work, scale)
+    }
+
+    #[test]
+    fn full_hd_default_fits_a_fourteen_row_schedule() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let mut m = Monitor {
+                device: "classroom".into(),
+                primary: true,
+                rect: RECT {
+                    left: -1920,
+                    top: 0,
+                    right: 0,
+                    bottom: 1080,
+                },
+                work: RECT {
+                    left: -1920,
+                    top: 0,
+                    right: 0,
+                    bottom: 1020,
+                },
+                scale,
+            };
+            let g = Geometry::for_monitor(&GridConfig::default(), &m);
+            assert_eq!((g.cols, g.rows), (27, 14));
+            let r = g.rect(21, 0, 6, 14);
+            assert!(r.bottom <= 1020 && r.right <= 0 && r.top >= 0);
+            assert_eq!(g.snap(r.left as f32, r.top as f32), (21, 0));
+            assert_eq!(g.span((r.bottom - r.top) as f32), 14);
+            assert_eq!(
+                Geometry::for_monitor(
+                    &GridConfig {
+                        cell: 56.,
+                        ..Default::default()
+                    },
+                    &m
+                )
+                .scale,
+                scale
+            );
+            m.rect.right = 640;
+            assert_eq!(
+                Geometry::for_monitor(&GridConfig::default(), &m).scale,
+                scale
+            );
+        }
     }
 
     #[test]

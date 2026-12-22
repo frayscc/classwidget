@@ -1,17 +1,13 @@
 {
-  "name": "classwidget-school-calendar",
-  "version": "0.1.0",
+  "name": "classwidget-teaching",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "build": "vitrine-widget build && vitrine-widget build countdown && vitrine-widget build schedule",
-    "build:schedule": "vitrine-widget build schedule",
-    "build:countdown": "vitrine-widget build countdown",
-    "pack": "vitrine-widget pack && vitrine-widget pack countdown && node scripts/pack-schedule.mjs",
-    "pack:schedule": "node scripts/pack-schedule.mjs",
+    "build": "vitrine-widget build",
+    "pack": "node scripts/pack-teaching.mjs",
     "build:editor": "node scripts/build-schedule-editor.mjs",
-    "pack:countdown": "vitrine-widget pack countdown",
     "dev": "vitrine-widget dev",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts"

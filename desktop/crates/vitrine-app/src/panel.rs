@@ -27,16 +27,24 @@ use crate::store::{self, Catalogue, PackState, StorePack};
 
 slint::include_modules!();
 
+mod campus;
+mod thumbnails;
+// The old editors are retained for compatibility tests only.
+#[allow(dead_code)]
 mod course;
+#[allow(dead_code)]
+mod teaching;
 struct State {
+    #[allow(dead_code)]
     course: course::Draft,
+    teaching: crate::data_core::TeachingData,
+    teaching_drafts: teaching::TeachingDrafts,
     packages: Vec<InstalledPackage>,
     layout: Layout,
     layout_stamp: Option<SystemTime>,
     config: Config,
     /// Instance being edited on the settings page.
     editing: Option<String>,
-    calendar_sync: crate::schedule_manager::CalendarSync,
     schema: Option<SettingsSchema>,
     values: Map<String, Value>,
     /// Keys shown on the settings page, in order (to detect visibility changes).
@@ -45,6 +53,7 @@ struct State {
     detail: Option<Detail>,
     /// Latest preview request; older renders are discarded.
     preview_gen: Arc<AtomicU64>,
+    thumbnails: thumbnails::Refresh,
     /// Debounces settings-page previews while the user types.
     preview_timer: Rc<slint::Timer>,
     /// The same packages in their original language (search matches both).
@@ -115,6 +124,16 @@ fn layout_stamp() -> Option<SystemTime> {
         .ok()
 }
 
+fn load_teaching(layout: &Layout) -> crate::data_core::TeachingData {
+    let dir = paths::data_dir();
+    if paths::teaching_data_path().is_file()
+        && let Ok(core) = crate::data_core::TeachingData::load_from_dir(&dir)
+    {
+        return core;
+    }
+    crate::data_core::project_from_legacy(&dir, layout, &crate::schedule_manager::today())
+}
+
 /// Package id, widget id and size choices (cells) of the detail page.
 type Detail = (String, String, Vec<(i32, i32)>);
 
@@ -122,17 +141,19 @@ impl State {
     fn empty() -> State {
         State {
             course: course::Draft::default(),
+            teaching: crate::data_core::TeachingData::default(),
+            teaching_drafts: teaching::TeachingDrafts::default(),
             packages: Vec::new(),
             layout: Layout::default(),
             layout_stamp: None,
             config: Config::default(),
             editing: None,
-            calendar_sync: crate::schedule_manager::CalendarSync::default(),
             schema: None,
             values: Map::new(),
             shown: Vec::new(),
             detail: None,
             preview_gen: Arc::new(AtomicU64::new(0)),
+            thumbnails: thumbnails::Refresh::default(),
             preview_timer: Rc::new(slint::Timer::default()),
             originals: Vec::new(),
             gallery: Gallery::default(),
@@ -142,22 +163,25 @@ impl State {
 
     fn load() -> State {
         let (packages, originals) = scan_both();
+        let layout = Layout::load(&paths::layout_path()).unwrap_or_default();
         State {
             course: course::Draft::default(),
+            teaching: Default::default(),
+            teaching_drafts: teaching::TeachingDrafts::default(),
             originals,
             gallery: Gallery::default(),
             store: StoreState::default(),
             packages,
-            layout: Layout::load(&paths::layout_path()).unwrap_or_default(),
+            layout,
             layout_stamp: layout_stamp(),
             config: Config::load(&paths::config_path()).unwrap_or_default(),
             editing: None,
-            calendar_sync: crate::schedule_manager::CalendarSync::default(),
             schema: None,
             values: Map::new(),
             shown: Vec::new(),
             detail: None,
             preview_gen: Arc::new(AtomicU64::new(0)),
+            thumbnails: thumbnails::Refresh::default(),
             preview_timer: Rc::new(slint::Timer::default()),
         }
     }
@@ -177,6 +201,10 @@ impl State {
     fn reload_layout(&mut self) {
         self.layout = Layout::load(&paths::layout_path()).unwrap_or_default();
         self.layout_stamp = layout_stamp();
+    }
+
+    fn reload_teaching(&mut self) {
+        self.teaching = load_teaching(&self.layout);
     }
 
     /// Re-reads, changes and saves the layout, then tells Vitrine.
@@ -210,6 +238,9 @@ fn preview_image(
     pkg: &InstalledPackage,
     w: &vitrine_widgets::manifest::WidgetManifest,
 ) -> slint::Image {
+    if teaching_widget(&pkg.manifest.id, &w.id) {
+        return slint::Image::default();
+    }
     w.preview
         .as_ref()
         .filter(|rel| vitrine_widgets::manifest::is_safe_relative_path(rel))
@@ -249,6 +280,10 @@ fn request_preview(
     target: PreviewTarget,
 ) {
     let generation = st.preview_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    if teaching_widget(&pkg.manifest.id, &widget) {
+        // Live classroom images arrive as pixels from the secured host.
+        return;
+    }
     let latest = st.preview_gen.clone();
     // Dark text on the wallpaper gets the light tile, everything else the dark one;
     // the glass backdrop is that same flat colour.
@@ -347,6 +382,11 @@ fn set_languages(ui: &PanelWindow, config: &Config) {
     ui.set_language_index(index);
 }
 
+fn teaching_widget(package: &str, widget: &str) -> bool {
+    package == crate::data_core::TEACHING_PACKAGE
+        || crate::data_core::legacy_target_package(package, widget).is_some()
+}
+
 fn open_detail(ui: &PanelWindow, st: &mut State, package: &str, widget: &str) {
     let Some(pkg) = st.package(package).cloned() else {
         return;
@@ -379,6 +419,7 @@ fn open_detail(ui: &PanelWindow, st: &mut State, package: &str, widget: &str) {
     ui.set_detail_size(index as i32);
     ui.set_page(5);
     st.detail = Some((package.to_string(), widget.to_string(), sizes.clone()));
+    ui.set_detail_teaching(teaching_widget(package, widget));
     request_preview(
         ui,
         st,
@@ -390,15 +431,10 @@ fn open_detail(ui: &PanelWindow, st: &mut State, package: &str, widget: &str) {
     );
 }
 
-fn preview_settings_json(st: &State, inst: &Instance) -> String {
+fn preview_settings_json(st: &State) -> String {
     let mut values = st.values.clone();
-    if inst.package == "dev.classwidget.school-calendar"
-        && inst.widget == "school-calendar"
-        && let crate::schedule_manager::CalendarSync::Synced { current, total, .. } =
-            &st.calendar_sync
-    {
-        values.insert("currentWeek".into(), Value::from(*current));
-        values.insert("totalWeeks".into(), Value::from(*total));
+    for key in ["roster", "_teaching", "_rollCall", "_dutySkip"] {
+        values.remove(key);
     }
     Value::Object(values).to_string()
 }
@@ -412,7 +448,12 @@ fn schedule_settings_preview(ui: &PanelWindow, st: &State) {
     let Some(pkg) = st.package(&inst.package).cloned() else {
         return;
     };
-    let settings = preview_settings_json(st, &inst);
+    if teaching_widget(&inst.package, &inst.widget) {
+        st.preview_timer.stop();
+        st.preview_gen.fetch_add(1, Ordering::SeqCst);
+        return;
+    }
+    let settings = preview_settings_json(st);
     let weak = ui.as_weak();
     let counter = st.preview_gen.clone();
     st.preview_timer.start(
@@ -438,25 +479,6 @@ fn schedule_settings_preview(ui: &PanelWindow, st: &State) {
     );
 }
 
-fn instance_display_name(i: &Instance, base: String, schedule_title: Option<&str>) -> String {
-    if crate::schedule_manager::matches(i) {
-        if let Some(title) = schedule_title.filter(|t| !t.is_empty()) {
-            return format!("{base} · {title}");
-        }
-    } else if i.package == "dev.classwidget.countdown"
-        && i.widget == "countdown"
-        && let Some(event) = i
-            .settings
-            .get("eventName")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|n| !n.is_empty() && *n != "倒计时")
-    {
-        return format!("{base} · {event}");
-    }
-    base
-}
-
 fn instance_rows(st: &State) -> Vec<InstanceRow> {
     st.layout
         .instances
@@ -472,16 +494,9 @@ fn instance_rows(st: &State) -> Vec<InstanceRow> {
             let base = w
                 .map(|w| w.name.clone())
                 .unwrap_or_else(|| i.widget.clone());
-            let schedule_title = crate::schedule_manager::matches(i)
-                .then(|| {
-                    crate::schedule_manager::Book::load(&paths::data_dir(), &i.id)
-                        .ok()
-                        .map(|b| b.title)
-                })
-                .flatten();
             InstanceRow {
                 id: s(i.id.as_str()),
-                name: s(instance_display_name(i, base, schedule_title.as_deref())),
+                name: s(base),
                 detail: s(match pkg {
                     Some(p) => format!("{} · {}×{} · {}", p.manifest.name, i.w, i.h, monitor),
                     None => tf("row.missing_package", &[("id", &i.package)]),
@@ -971,56 +986,24 @@ fn setting_row(
 }
 
 fn date_setting(row: &mut SettingRow, package: &str) {
-    if row.kind == 2
+    let is_countdown_date = matches!(row.key.as_str(), "targetDate" | "startDate")
         && matches!(
-            (package, row.key.as_str()),
-            ("dev.classwidget.countdown", "targetDate" | "startDate")
-                | ("dev.classwidget.schedule", "firstWeekStart" | "lastWeekEnd")
-        )
-    {
+            package,
+            crate::data_core::TEACHING_PACKAGE | crate::data_core::LEGACY_COUNTDOWN_PACKAGE
+        );
+    let is_schedule_date = matches!(row.key.as_str(), "firstWeekStart" | "lastWeekEnd")
+        && matches!(
+            package,
+            crate::data_core::TEACHING_PACKAGE | crate::data_core::LEGACY_SCHEDULE_PACKAGE
+        );
+    if row.kind == 2 && (is_countdown_date || is_schedule_date) {
         row.kind = 5;
         row.date_number = course::date_number(row.text_value.as_str());
         row.today_number = course::date_number(&crate::schedule_manager::today());
     }
 }
 
-fn hidden_setting(st: &State, inst: &Instance, key: &str) -> bool {
-    if crate::schedule_manager::matches(inst) {
-        return matches!(
-            key,
-            "currentWeek"
-                | "firstWeekStart"
-                | "lastWeek"
-                | "lastWeekEnd"
-                | "dataJson"
-                | "showAiPrompt"
-                | "aiPrompt"
-        );
-    }
-    if inst.package == "dev.classwidget.school-calendar" && inst.widget == "school-calendar" {
-        return matches!(
-            st.calendar_sync,
-            crate::schedule_manager::CalendarSync::Synced { .. }
-        ) && matches!(key, "currentWeek" | "totalWeeks");
-    }
-    false
-}
-
-fn adapt_official_row(row: &mut SettingRow, package: &str, widget: &str) {
-    match (package, widget, row.key.as_str()) {
-        ("dev.classwidget.countdown", "countdown", "targetDate") => {
-            row.description = s("通过日历选择目标日期；留空时提示设置日期。");
-        }
-        ("dev.classwidget.countdown", "countdown", "startDate") => {
-            row.description = s("可选。圆环显示从此日至目标时间的剩余比例；留空仅显示轨道。");
-        }
-        ("dev.classwidget.school-calendar", "school-calendar", "currentWeek") => {
-            row.description =
-                s("未联动课程表学期时作为手动兜底，不随自然周自动递增；请勿超过学期总周数。");
-        }
-        _ => {}
-    }
-}
+use crate::data_core::hidden_setting;
 
 /// Rows for the settings page; also records which keys are shown.
 fn settings_rows(st: &mut State) -> Vec<SettingRow> {
@@ -1036,7 +1019,9 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
             let mut title = section.title.clone();
             for (key, def) in &section.settings {
                 if !schema.is_visible(key, &st.values)
-                    || editing.as_ref().is_some_and(|i| hidden_setting(st, i, key))
+                    || editing
+                        .as_ref()
+                        .is_some_and(|i| hidden_setting(&i.package, &i.widget, key))
                 {
                     continue;
                 }
@@ -1049,7 +1034,6 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
                 let mut row = setting_row(key, def, &value, &title, enabled);
                 if let Some(i) = &editing {
                     date_setting(&mut row, &i.package);
-                    adapt_official_row(&mut row, &i.package, &i.widget);
                 }
                 rows.push(row);
                 shown.push(key.clone());
@@ -1061,60 +1045,26 @@ fn settings_rows(st: &mut State) -> Vec<SettingRow> {
     rows
 }
 
-fn settings_sync_banner(
-    inst: &Instance,
-    sync: &crate::schedule_manager::CalendarSync,
-) -> (String, String) {
-    if crate::schedule_manager::matches(inst) {
-        return (
-            "课程、教学周、调休与版本由「教学管理 → 课程表」统一管理，此处仅设外观。".into(),
-            "前往课程表管理".into(),
-        );
+fn settings_sync_banner(inst: &Instance) -> (&'static str, &'static str) {
+    if !teaching_widget(&inst.package, &inst.widget) {
+        return ("", "");
     }
-    if inst.package == "dev.classwidget.school-calendar" && inst.widget == "school-calendar" {
-        return match sync {
-            crate::schedule_manager::CalendarSync::Synced {
-                current,
-                total,
-                source,
-            } => {
-                let from = source
-                    .as_deref()
-                    .map(|name| format!("「{name}」"))
-                    .unwrap_or_else(|| "课程表共同学期".into());
-                (
-                    format!(
-                        "当前教学周（第 {current} / {total} 周）已同步自{from}，请在「课程表」调整。"
-                    ),
-                    "调整教学周".into(),
-                )
-            }
-            crate::schedule_manager::CalendarSync::Conflict => (
-                "桌面有多个不同学期的课程表，教学周历暂使用下方手动周数；统一各课表学期后将自动同步。".into(),
-                "统一教学周".into(),
-            ),
-            crate::schedule_manager::CalendarSync::None => (
-                "未检测到课程表，当前使用下方手动周数；添加课程表并设置学期后可自动同步。".into(),
-                String::new(),
-            ),
-        };
-    }
-    (String::new(), String::new())
+    let note = match inst.widget.as_str() {
+        "countdown" => "日期、天数和进度环由 Studio 管理。",
+        "attendance" => "请班主任在 Studio 核对名单并启用考勤。启用后，解锁并联网即可登记。",
+        _ => "在 Studio 管理教学内容。本机只调整显示方式和外观。",
+    };
+    (note, "返回首页")
 }
 
-fn reset_instance_settings(i: &mut Instance, sync: &crate::schedule_manager::CalendarSync) {
-    if crate::schedule_manager::matches(i) {
-        i.settings
-            .retain(|k, _| crate::schedule_manager::KEYS.contains(&k.as_str()));
-    } else if i.package == "dev.classwidget.school-calendar"
-        && i.widget == "school-calendar"
-        && matches!(sync, crate::schedule_manager::CalendarSync::Synced { .. })
-    {
-        i.settings
-            .retain(|k, _| matches!(k.as_str(), "currentWeek" | "totalWeeks"));
-    } else {
-        i.settings = Map::new();
-    }
+fn reset_instance_settings(i: &mut Instance) {
+    i.settings.retain(|key, _| {
+        hidden_setting(&i.package, &i.widget, key)
+            && !matches!(
+                key.as_str(),
+                "roster" | "_teaching" | "_rollCall" | "_dutySkip"
+            )
+    });
 }
 
 fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
@@ -1133,37 +1083,33 @@ fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
         s
     });
     let mut values = schema.as_ref().map(|s| s.defaults()).unwrap_or_default();
-    values.extend(inst.settings.clone());
-    st.calendar_sync = crate::schedule_manager::calendar_sync(
-        &paths::data_dir(),
-        &st.layout,
-        &crate::schedule_manager::today(),
+    // Hidden historical values must not participate in validation of appearance changes.
+    values.extend(
+        inst.settings
+            .iter()
+            .filter(|(key, _)| !hidden_setting(&inst.package, &inst.widget, key))
+            .map(|(key, value)| (key.clone(), value.clone())),
     );
     st.editing = Some(id.to_string());
     st.schema = schema;
     st.values = values;
-    let schedule_title = crate::schedule_manager::matches(&inst)
-        .then(|| {
-            crate::schedule_manager::Book::load(&paths::data_dir(), &inst.id)
-                .ok()
-                .map(|b| b.title)
-        })
-        .flatten();
-    ui.set_settings_title(s(instance_display_name(
-        &inst,
-        w.name.clone(),
-        schedule_title.as_deref(),
-    )));
+    ui.set_settings_countdown(crate::data_core::is_countdown(&inst.package, &inst.widget));
+    ui.set_countdown_key(s(""));
+    ui.set_countdown_cards(ModelRc::default());
+    ui.set_campus_message(s(""));
+    ui.set_settings_preview_busy(false);
+    ui.set_settings_title(s(w.name.clone()));
     ui.set_settings_subtitle(s(tf(
         "row.settings_subtitle",
         &[("pack", &pkg.manifest.name)],
     )));
-    let (note, action) = settings_sync_banner(&inst, &st.calendar_sync);
+    let (note, action) = settings_sync_banner(&inst);
     ui.set_settings_sync_note(s(note));
     ui.set_settings_sync_action(s(action));
     ui.set_settings(ModelRc::new(VecModel::from(settings_rows(st))));
     ui.set_settings_preview(preview_image(&pkg, &w));
     ui.set_page(4);
+    campus::poll(ui, st);
     schedule_settings_preview(ui, st);
 }
 
@@ -1172,6 +1118,9 @@ fn apply_setting(ui: &PanelWindow, st: &mut State, key: &str, value: Value) {
     let (Some(id), Some(schema)) = (st.editing.clone(), st.schema.clone()) else {
         return;
     };
+    if !st.shown.iter().any(|visible| visible == key) {
+        return;
+    }
     let mut values = st.values.clone();
     values.insert(key.to_string(), value);
     let error = match schema.normalize(&values) {
@@ -1181,11 +1130,26 @@ fn apply_setting(ui: &PanelWindow, st: &mut State, key: &str, value: Value) {
             let defaults = schema.defaults();
             let stored: Map<String, Value> = normalized
                 .into_iter()
-                .filter(|(k, v)| defaults.get(k) != Some(v))
+                .filter(|(k, v)| {
+                    !matches!(
+                        k.as_str(),
+                        "roster" | "_teaching" | "_rollCall" | "_dutySkip"
+                    ) && defaults.get(k) != Some(v)
+                })
                 .collect();
             if let Err(e) = st.update_layout(|l| {
                 if let Some(i) = l.instances.iter_mut().find(|i| i.id == id) {
-                    i.settings = stored;
+                    if teaching_widget(&i.package, &i.widget) {
+                        // Keep historical content byte-for-byte, including removed schema keys.
+                        reset_instance_settings(i);
+                        i.settings.extend(
+                            stored
+                                .into_iter()
+                                .filter(|(k, _)| !hidden_setting(&i.package, &i.widget, k)),
+                        );
+                    } else {
+                        i.settings = stored;
+                    }
                 }
             }) {
                 ui.set_status(s(tf("status.could_not_save", &[("error", &e)])));
@@ -1911,22 +1875,46 @@ fn pick_package() -> Option<std::path::PathBuf> {
 /// instance id, that widget's settings.
 fn navigate(ui: &PanelWindow, st: &mut State, page: Option<&str>, instance: Option<&str>) {
     match page {
-        Some("schedule") => {
-            let _ = course::action(ui, st, "open", 0, "");
-        }
+        Some("campus" | "security") => campus::open(ui, st),
+        Some("widgets") => ui.set_page(0),
         Some("gallery" | "add") => ui.set_page(1),
         Some("packages") => ui.set_page(2),
-        Some("general" | "security") => ui.set_page(3),
+        Some("general") => ui.set_page(3),
         Some("about") => ui.set_page(8),
         Some("store") => {
             ui.set_page(6);
             open_store(ui, st);
         }
-        _ => {}
+        _ => campus::action(ui, st, "home"),
     }
     if let Some(id) = instance {
         open_settings(ui, st, id);
     }
+}
+
+fn logical_window_size_for_work_area(work_w: f32, work_h: f32) -> (f32, f32) {
+    let safe_w = work_w.max(320.0);
+    let safe_h = work_h.max(320.0);
+    let target_w = 980.0_f32
+        .min((safe_w * 0.72).max(720.0))
+        .min((safe_w - 24.0).max(320.0));
+    let target_h = 680.0_f32
+        .min((safe_h * 0.84).max(460.0))
+        .min((safe_h - 32.0).max(320.0));
+    (target_w, target_h)
+}
+
+fn primary_work_area_logical_size() -> Option<(f32, f32)> {
+    let monitors = vitrine_desktop::monitors::monitors();
+    let primary = monitors.iter().find(|m| m.primary).or(monitors.first())?;
+    let scale = if primary.scale > 0.0 {
+        primary.scale
+    } else {
+        1.0
+    };
+    let phys_w = (primary.work.right - primary.work.left).max(1) as f32;
+    let phys_h = (primary.work.bottom - primary.work.top).max(1) as f32;
+    Some((phys_w / scale, phys_h / scale))
 }
 
 pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String> {
@@ -1947,6 +1935,11 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         );
     }
     let ui = PanelWindow::new().map_err(|e| e.to_string())?;
+    if let Some((work_w, work_h)) = primary_work_area_logical_size() {
+        let (target_w, target_h) = logical_window_size_for_work_area(work_w, work_h);
+        ui.window()
+            .set_size(slint::LogicalSize::new(target_w, target_h));
+    }
     i18n::apply_to_slint();
     ui.set_ui_font(s(i18n::ui_font()));
     let st = Rc::new(RefCell::new(State::load()));
@@ -1983,6 +1976,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         });
     }
 
+    thumbnails::poll(&ui, &mut st.borrow_mut(), true);
     let weak = ui.as_weak();
     macro_rules! with {
         (@poll |$ui:ident, $st:ident| $body:block) => { with!(@guard false, |$ui, $st| $body) };
@@ -2004,51 +1998,17 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         }};
     }
 
-    ui.on_course_action(with!(|ui,
-                               st,
-                               cmd: SharedString,
-                               index: i32,
-                               text: SharedString| {
-        if let Err(e) = course::action(&ui, st, &cmd, index, &text) {
-            ui.set_course_message(s(e));
-        }
+    ui.on_campus_link(with!(|ui, st, guard: SharedString, id: SharedString| {
+        campus::link(&ui, st, guard.as_str(), id.as_str());
     }));
-    ui.window().on_close_requested({
-        let weak = ui.as_weak();
-        move || {
-            if let Some(ui) = weak.upgrade()
-                && ui.get_course_dirty()
-                && crate::security::client_alive()
-            {
-                ui.set_page(9);
-                ui.set_course_message(s("课表草稿尚未保存，请保存或放弃更改后关闭。"));
-                return slint::CloseRequestResponse::KeepWindowShown;
-            }
-            slint::CloseRequestResponse::HideWindow
-        }
-    });
+    ui.on_campus_action(with!(|ui, st, action: SharedString| {
+        campus::action(&ui, st, action.as_str());
+    }));
     ui.on_open_settings(with!(|ui, st, id: SharedString| {
         open_settings(&ui, st, &id)
     }));
     ui.on_open_settings_target(with!(|ui, st| {
-        let Some(id) = st.editing.clone() else { return };
-        let Some(inst) = st.layout.instance(&id).cloned() else {
-            return;
-        };
-        if crate::schedule_manager::matches(&inst) {
-            let index = st
-                .layout
-                .instances
-                .iter()
-                .filter(|i| crate::schedule_manager::matches(i))
-                .position(|i| i.id == id)
-                .unwrap_or(0);
-            course::open_at(&ui, st, index, 0);
-        } else if inst.package == "dev.classwidget.school-calendar"
-            && inst.widget == "school-calendar"
-        {
-            course::open_at(&ui, st, 0, 1);
-        }
+        campus::open(&ui, st);
     }));
     ui.on_remove_instance(with!(|ui, st, id: SharedString| {
         let id = id.to_string();
@@ -2173,14 +2133,16 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     }));
     ui.on_reset_settings(with!(|ui, st| {
         let Some(id) = st.editing.clone() else { return };
-        let sync = st.calendar_sync.clone();
-        let _ = st.update_layout(|l| {
+        let result = st.update_layout(|l| {
             if let Some(i) = l.instances.iter_mut().find(|i| i.id == id) {
-                reset_instance_settings(i, &sync);
+                reset_instance_settings(i);
             }
         });
         open_settings(&ui, st, &id);
-        ui.set_status(s(t("status.settings_reset")));
+        ui.set_status(s(match result {
+            Ok(()) => t("status.settings_reset"),
+            Err(e) => tf("status.could_not_save", &[("error", &e)]),
+        }));
     }));
     ui.on_set_autostart(with!(|ui, st, on: bool| {
         if let Err(e) = crate::security::mutate(crate::security::Op::Autostart(on)) {
@@ -2206,7 +2168,9 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
             }
         }
     }));
-    ui.on_navigated(with!(|_ui, _st| {}));
+    ui.on_navigated(with!(|ui, st| {
+        thumbnails::poll(&ui, st, true);
+    }));
     ui.on_set_slow_on_battery(with!(|ui, st, on: bool| {
         st.config.pause_on_battery_saver = on;
         let _ = crate::security::mutate(crate::security::Op::SaveConfig(st.config.clone()));
@@ -2340,7 +2304,8 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         with!(@poll |poll_ui, st| {
-            course::check_day(&poll_ui,&mut st.course);
+            campus::poll(&poll_ui,st);
+            thumbnails::poll(&poll_ui, st, false);
             if layout_stamp() != st.layout_stamp {
                 st.reload_layout();
                 st.rescan();
@@ -2368,6 +2333,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
             ui.get_dark_scheme(),
             mica,
         );
+        crate::chrome::center_in_work_area(ui.window());
         ui.set_mica(mica);
     });
     ui.run().map_err(|e| e.to_string())
@@ -2403,6 +2369,8 @@ mod tests {
     fn state(packages: Vec<InstalledPackage>, instances: Vec<Instance>) -> State {
         State {
             course: course::Draft::default(),
+            teaching: crate::data_core::TeachingData::default(),
+            teaching_drafts: teaching::TeachingDrafts::default(),
             packages,
             layout: Layout {
                 instances,
@@ -2411,12 +2379,12 @@ mod tests {
             layout_stamp: None,
             config: Config::default(),
             editing: None,
-            calendar_sync: crate::schedule_manager::CalendarSync::default(),
             schema: None,
             values: Map::new(),
             shown: Vec::new(),
             detail: None,
             preview_gen: Arc::new(AtomicU64::new(0)),
+            thumbnails: thumbnails::Refresh::default(),
             preview_timer: Rc::new(slint::Timer::default()),
             originals: Vec::new(),
             gallery: Gallery::default(),
@@ -2431,7 +2399,7 @@ mod tests {
         }
     }
 
-    fn instance(id: &str, package: &str, widget: &str, monitor: &str) -> Instance {
+    pub(super) fn instance(id: &str, package: &str, widget: &str, monitor: &str) -> Instance {
         Instance {
             id: id.into(),
             package: package.into(),
@@ -2784,7 +2752,7 @@ mod tests {
         assert_eq!(rows[1].section, "");
 
         let mut sched = st.layout.instances[0].clone();
-        reset_instance_settings(&mut sched, &crate::schedule_manager::CalendarSync::None);
+        reset_instance_settings(&mut sched);
         assert_eq!(sched.settings["dataJson"], "{\"version\":1}");
         assert_eq!(sched.settings["firstWeekStart"], "2026-08-31");
         assert!(!sched.settings.contains_key("theme"));
@@ -2801,33 +2769,13 @@ mod tests {
             )
             .unwrap(),
         );
-        st.calendar_sync = crate::schedule_manager::CalendarSync::Synced {
-            current: 16,
-            total: 21,
-            source: Some("高一（3）班".into()),
-        };
         let rows = settings_rows(&mut st);
         assert_eq!(st.shown, vec!["showWeekday"]);
         assert_eq!(rows[0].section, "基础设置");
-        let preview: Value =
-            serde_json::from_str(&preview_settings_json(&st, &st.layout.instances[1])).unwrap();
-        assert_eq!(
-            (
-                preview["currentWeek"].as_i64(),
-                preview["totalWeeks"].as_i64()
-            ),
-            (Some(16), Some(21))
-        );
-
         let mut cal = st.layout.instances[1].clone();
-        reset_instance_settings(&mut cal, &st.calendar_sync);
+        reset_instance_settings(&mut cal);
         assert_eq!(cal.settings["currentWeek"], 10);
         assert!(!cal.settings.contains_key("dateFormat"));
-
-        st.calendar_sync = crate::schedule_manager::CalendarSync::Conflict;
-        let rows = settings_rows(&mut st);
-        assert_eq!(st.shown, vec!["currentWeek", "totalWeeks", "showWeekday"]);
-        assert!(rows[0].description.contains("手动兜底"));
 
         st.editing = Some("d1".into());
         st.schema = Some(
@@ -2841,21 +2789,68 @@ mod tests {
             .unwrap(),
         );
         let rows = settings_rows(&mut st);
-        assert!(rows[0].description.contains("日历"));
-        assert!(!rows[0].description.contains("YYYY-MM-DD"));
-        assert!(rows[1].description.contains("可选"));
+        assert!(rows.is_empty());
+        let mut countdown = st.layout.instances[2].clone();
+        countdown
+            .settings
+            .insert("theme".into(), Value::String("dark".into()));
+        countdown
+            .settings
+            .insert("showDays".into(), Value::Bool(false));
+        reset_instance_settings(&mut countdown);
+        assert_eq!(countdown.settings["eventName"], "高考");
+        assert_eq!(countdown.settings["showDays"], false);
+        assert!(!countdown.settings.contains_key("theme"));
+    }
 
-        assert_eq!(
-            instance_display_name(
-                &st.layout.instances[0],
-                "课程表".into(),
-                Some("高一（3）班")
-            ),
-            "课程表 · 高一（3）班"
-        );
-        assert_eq!(
-            instance_display_name(&st.layout.instances[2], "倒计时".into(), None),
-            "倒计时 · 高考"
-        );
+    #[test]
+    fn teaching_settings_allow_only_appearance_and_never_render_local_data() {
+        for widget in [
+            "school-calendar",
+            "schedule",
+            "countdown",
+            "duty",
+            "attendance",
+            "announcement",
+        ] {
+            let mut item = instance(
+                "probe",
+                crate::data_core::TEACHING_PACKAGE,
+                widget,
+                "primary",
+            );
+            assert!(teaching_widget(&item.package, widget));
+            assert_eq!(settings_sync_banner(&item).1, "返回首页");
+            for field in ["roster", "_teaching", "_rollCall", "_dutySkip"] {
+                assert!(hidden_setting(&item.package, widget, field));
+                item.settings
+                    .insert(field.into(), Value::String("secret".into()));
+            }
+            assert!(!hidden_setting(&item.package, widget, "theme"));
+            reset_instance_settings(&mut item);
+            assert!(item.settings.is_empty());
+        }
+        assert!(!hidden_setting("example.other", "countdown", "targetDate"));
+    }
+
+    #[test]
+    fn logical_window_size_fits_work_area_across_dpis() {
+        // 1920x1080 @ 100% DPI (work 1920x1032) -> full 980x680
+        let (w100, h100) = logical_window_size_for_work_area(1920.0, 1032.0);
+        assert_eq!((w100, h100), (980.0, 680.0));
+
+        // 1920x1080 @ 125% DPI (work 1536x816) -> full 980x680
+        let (w125, h125) = logical_window_size_for_work_area(1536.0, 816.0);
+        assert_eq!((w125, h125), (980.0, 680.0));
+
+        // 1920x1080 @ 150% DPI (work 1280x672) -> scaled down cleanly within work area
+        let (w150, h150) = logical_window_size_for_work_area(1280.0, 672.0);
+        assert!((w150 - 921.6).abs() < 0.1 && w150 <= 1280.0 - 24.0);
+        assert!((h150 - 564.48).abs() < 0.1 && h150 <= 672.0 - 32.0);
+
+        // 1920x1080 @ 200% DPI (work 960x492) -> clamped to min 720x460 and within work area
+        let (w200, h200) = logical_window_size_for_work_area(960.0, 492.0);
+        assert_eq!((w200, h200), (720.0, 460.0));
+        assert!(w200 <= 960.0 - 24.0 && h200 <= 492.0 - 32.0);
     }
 }

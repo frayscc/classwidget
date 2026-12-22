@@ -3,7 +3,9 @@
 
 mod brand;
 mod bridge;
+mod campus;
 mod chrome;
+mod data_core;
 mod edit;
 mod flyout;
 mod glass;
@@ -17,6 +19,7 @@ mod panel;
 mod peek;
 mod power;
 mod prompt;
+mod roll_call;
 mod runtime;
 mod schedule_manager;
 mod search;
@@ -29,7 +32,7 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.4.2
+    "ClassWidget 0.7.1
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -66,7 +69,9 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 
 /// Opens the control panel (a separate process), optionally on one widget instance.
 pub fn open_panel(instance: Option<&str>) {
-    spawn_panel(instance.map(|id| ["--instance", id]));
+    spawn_panel(Some(
+        instance.map_or(["--page", "home"], |id| ["--instance", id]),
+    ));
 }
 
 /// Opens the control panel on a page (`store`, `gallery`, ...).
@@ -263,7 +268,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.4.2 (Vitrine engine {})",
+                "ClassWidget 0.7.1 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -340,7 +345,7 @@ fn main() {
                 return;
             }
             log::info!(
-                "ClassWidget 0.4.2 (engine {}) starting",
+                "ClassWidget 0.7.1 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {

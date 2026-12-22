@@ -257,6 +257,10 @@ impl WidgetInstance {
         }
     }
 
+    pub fn apply_settings(&mut self, json: &str) -> bool {
+        self.failed.is_none() && self.script.set_settings(json).is_ok()
+    }
+
     pub fn set_settings(&mut self, json: &str) {
         if self.failed.is_none() {
             let _ = self.script.set_settings(json);

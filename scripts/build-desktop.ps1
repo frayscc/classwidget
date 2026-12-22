@@ -1,8 +1,13 @@
-# Build only. Does not start a host, install packages, or access Vitrine user data.
+﻿# Build only. Does not start a host, install packages, or access Vitrine user data.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $projectRoot
+try {
+    & node scripts/pack-teaching.mjs
+    if ($LASTEXITCODE -ne 0) { throw "Teaching package build failed." }
+} finally { Pop-Location }
 $cargoCommand = Get-Command cargo -ErrorAction SilentlyContinue
 if (-not $cargoCommand) {
     $cargoCandidate = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'

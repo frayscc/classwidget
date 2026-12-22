@@ -1,0 +1,23 @@
+{
+  "checks": [
+    "old archive unavailable; layout-only migration for school-calendar",
+    "old archive unavailable; layout-only migration for countdown",
+    "old archive unavailable; layout-only migration for schedule",
+    "startup defaults locked",
+    "unauthenticated IPC rejected",
+    "password confirmation and locked initialization",
+    "wrong password and shared failure backoff",
+    "legacy layout, gallery, backup and schedule binding migrated",
+    "single teaching package with six widgets, three initial instances",
+    "unlocked settings, management theme and gallery commits",
+    "locked management matrix and CLI bypass attempts rejected",
+    "new management routes remain locked and do not change layout",
+    "old asynchronous session rejected after re-unlock",
+    "theme write rejects revoked management session",
+    "five data domains reject locked, revoked and unlocked local writes; migration idempotent",
+    "password change verifies old password and revokes session",
+    "restart defaults locked and saved layout survives"
+  ],
+  "idleTest": false,
+  "success": true
+}

@@ -1,0 +1,97 @@
+name: classwidget-campus
+
+x-app: &app
+  image: ${SERVER_IMAGE:?pin SERVER_IMAGE}
+  environment:
+    CW_DB_HOST: db
+    CW_DB_PORT: "5432"
+    CW_DB_NAME: ${CW_DB_NAME:-classwidget}
+    CW_DB_USER: classwidget_app
+    CW_DB_PASSWORD_FILE: /run/secrets/app_db_password
+    CW_SCHOOL_ID: ${CW_SCHOOL_ID:?set CW_SCHOOL_ID}
+    CW_ORIGIN: ${CW_PUBLIC_ORIGIN:-https://${CW_HOST:?set CW_HOST}}
+    CW_LISTEN: 0.0.0.0
+    CW_PORT: "4100"
+  secrets: [app_db_password]
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:17.12-bookworm}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: campus_dba
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      CW_DB_NAME: ${CW_DB_NAME:-classwidget}
+    secrets: [db_admin_password, app_db_password]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-classwidget.sh:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U campus_dba -d postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 25s
+
+  server:
+    <<: *app
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend, upstream]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4100/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+  admin:
+    <<: *app
+    profiles: ["tools"]
+    command: ["node","dist/cli.js","migrate"]
+    networks: [backend]
+
+  caddy:
+    image: ${STUDIO_IMAGE:-caddy:2.10-alpine}
+    restart: unless-stopped
+    environment:
+      CW_HOST: ${CW_HOST:?set CW_HOST}
+      CW_LAN_CIDRS: ${CW_LAN_CIDRS:?set campus client CIDRs}
+    secrets: [tls_cert, tls_key]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+      - edge_config:/config
+    networks: [upstream]
+    ports:
+      - "${CW_EDGE_BIND:?set the LAN bind IP}:${CW_HTTPS_PORT:-443}:443"
+    depends_on:
+      server:
+        condition: service_healthy
+
+secrets:
+  db_admin_password:
+    file: ${CW_DB_ADMIN_PASSWORD_PATH:?set database administrator secret path}
+  app_db_password:
+    file: ${CW_APP_DB_PASSWORD_PATH:?set application password secret path}
+  tls_cert:
+    file: ${CW_TLS_CERT_PATH:?set campus certificate chain path}
+  tls_key:
+    file: ${CW_TLS_KEY_PATH:?set campus certificate private key path}
+
+networks:
+  backend:
+    internal: true
+  upstream:
+
+volumes:
+  database:
+  edge_data:
+  edge_config:

@@ -1,4 +1,7 @@
 use super::*;
+use crate::data_core::{
+    self, ScheduleCoreOp, ScheduleProfile, ScheduleVersion, TeachingData, TermConfig,
+};
 use crate::schedule_manager::{self as model, Change};
 use serde_json::json;
 
@@ -17,6 +20,18 @@ pub(super) struct Draft {
     invalid: bool,
     pending: String,
     undo: Option<(Value, Value)>,
+    use_datacore: bool,
+    core_revision: u64,
+    term_revision: u64,
+    profile_id: String,
+    profile_count: usize,
+    was_sample: bool,
+    has_term_override: bool,
+    term_edited: bool,
+    data_edited: bool,
+    initial_term: TermConfig,
+    versions: Vec<ScheduleVersion>,
+    undo_dc: Option<(Value, TermConfig, bool, bool)>,
 }
 fn list(ui: &PanelWindow, st: &State) -> Vec<Instance> {
     let entries: Vec<_> = st
@@ -26,14 +41,25 @@ fn list(ui: &PanelWindow, st: &State) -> Vec<Instance> {
         .filter(|i| model::matches(i))
         .cloned()
         .collect();
+    let core = paths::teaching_data_path()
+        .is_file()
+        .then(|| TeachingData::load_from_dir(&paths::data_dir()).ok())
+        .flatten();
     ui.set_course_instances(ModelRc::new(VecModel::from(
         entries
             .iter()
             .enumerate()
             .map(|(n, i)| {
-                s(model::Book::load(&paths::data_dir(), &i.id)
-                    .unwrap_or_default()
-                    .label(n))
+                let label = core
+                    .as_ref()
+                    .and_then(|c| c.profile_for_instance(&i.id))
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| {
+                        model::Book::load(&paths::data_dir(), &i.id)
+                            .unwrap_or_default()
+                            .label(n)
+                    });
+                s(label)
             })
             .collect::<Vec<_>>(),
     )));
@@ -58,8 +84,10 @@ pub(super) fn open_at(ui: &PanelWindow, st: &mut State, index: usize, tab: i32) 
 
 pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
     st.reload_layout();
+    st.reload_teaching();
     let entries = list(ui, st);
     ui.set_page(9);
+    super::campus::poll(ui, st);
     if entries.is_empty() {
         st.course = Draft::default();
         ui.set_course_dirty(false);
@@ -68,10 +96,108 @@ pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
     }
     let index = index.min(entries.len() - 1);
     let i = &entries[index];
+    let today = model::today();
+    let datacore_exists = paths::teaching_data_path().is_file();
+    if datacore_exists {
+        let core = match TeachingData::load_from_dir(&paths::data_dir()) {
+            Ok(c) => c,
+            Err(e) => {
+                st.course = Draft::default();
+                ui.set_course_ready(false);
+                ui.set_course_message(s(e));
+                return;
+            }
+        };
+        let profile = core
+            .profile_for_instance(&i.id)
+            .cloned()
+            .unwrap_or_else(|| ScheduleProfile {
+                id: i.id.clone(),
+                name: format!("课程表 {}", index + 1),
+                is_sample: true,
+                data: model::sample().unwrap_or_default(),
+                raw_data_json: None,
+                term_override: None,
+                versions: Vec::new(),
+            });
+        let has_term_override = profile.term_override.is_some();
+        let term = profile.term_override.as_ref().unwrap_or(&core.term).clone();
+        let raw_owned = if profile.is_sample {
+            String::new()
+        } else if let Some(raw) = &profile.raw_data_json {
+            raw.clone()
+        } else if profile.data.is_null() {
+            String::new()
+        } else {
+            profile.data.to_string()
+        };
+        let mut settings = model::defaults();
+        settings["dataJson"] = json!(raw_owned);
+        settings["firstWeekStart"] = json!(term.first_week_start);
+        settings["lastWeek"] = json!(term.last_week);
+        settings["lastWeekEnd"] = json!(term.last_week_end);
+        settings["currentWeek"] = json!(term.fallback_current_week);
+
+        let data = if raw_owned.is_empty() {
+            model::sample().ok()
+        } else {
+            serde_json::from_str(&raw_owned).ok()
+        };
+        let invalid = data.is_none() || (!raw_owned.is_empty() && !valid_shape(&raw_owned));
+        ui.set_course_json(s(raw_owned.as_str()));
+        ui.set_course_instance(index as i32);
+        ui.set_course_tab(if invalid { 3 } else { 0 });
+        ui.set_course_rule(0);
+        ui.set_course_ready(true);
+        let data = data.unwrap_or(Value::Null);
+        let versions = profile.versions.clone();
+        let profile_name = profile.name.clone();
+        st.course = Draft {
+            book: model::Book::default(),
+            id: i.id.clone(),
+            original: json!({}),
+            today,
+            grid: if invalid { vec![] } else { grid(&data) },
+            initial: data.clone(),
+            data,
+            settings,
+            invalid,
+            use_datacore: true,
+            core_revision: core.schedule.revision,
+            term_revision: core.term.revision,
+            profile_id: profile.id,
+            profile_count: core.schedule.profiles.len(),
+            was_sample: profile.is_sample,
+            has_term_override,
+            term_edited: false,
+            data_edited: false,
+            initial_term: term,
+            versions: versions.clone(),
+            ..Default::default()
+        };
+        show_versions(ui, &profile_name, &versions);
+        ui.set_course_message(s(if invalid {
+            "原课表无法解析。请先复制原文备份，再修正并预览。"
+        } else {
+            ""
+        }));
+        show(ui, &st.course);
+        return;
+    }
+
+    let projected = data_core::project_from_legacy(&paths::data_dir(), &st.layout, &today);
     let original = model::snapshot(i);
     let mut settings = model::defaults();
     for (k, v) in original.as_object().unwrap() {
         settings[k] = v.clone();
+    }
+    if let Some(p) = projected.profile_for_instance(&i.id) {
+        let term = p.term_override.as_ref().unwrap_or(&projected.term);
+        if settings["firstWeekStart"].as_str().unwrap_or("").is_empty()
+            && !term.first_week_start.is_empty()
+        {
+            settings["firstWeekStart"] = json!(term.first_week_start);
+        }
     }
     let raw = settings["dataJson"].as_str().unwrap_or("");
     let data = if raw.is_empty() {
@@ -92,7 +218,7 @@ pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
         book: book.unwrap_or_default(),
         id: i.id.clone(),
         original,
-        today: model::today(),
+        today,
         grid: if invalid { vec![] } else { grid(&data) },
         initial: data.clone(),
         data,
@@ -110,6 +236,19 @@ pub(super) fn open(ui: &PanelWindow, st: &mut State, index: usize) {
     }));
     show(ui, &st.course);
 }
+fn show_versions(ui: &PanelWindow, title: &str, versions: &[ScheduleVersion]) {
+    ui.set_book_title(s(title));
+    ui.set_book_new(s(""));
+    ui.set_book_copies(ModelRc::new(VecModel::from(
+        versions
+            .iter()
+            .map(|c| CopyRow {
+                name: s(c.name.as_str()),
+                created: s(c.created.as_str()),
+            })
+            .collect::<Vec<_>>(),
+    )));
+}
 fn show_book(ui: &PanelWindow, book: &model::Book) {
     ui.set_book_title(s(book.label(ui.get_course_instance().max(0) as usize)));
     ui.set_book_new(s(""));
@@ -126,28 +265,96 @@ fn show_book(ui: &PanelWindow, book: &model::Book) {
 
 fn manage_book(
     ui: &PanelWindow,
-    d: &mut Draft,
+    st: &mut State,
     cmd: &str,
     idx: usize,
     text: &str,
 ) -> Result<(), String> {
     use model::{BookEdit, BookOp};
+    let d = &mut st.course;
     if d.dirty {
         return Err("请先保存或放弃当前草稿".into());
     }
     let confirmation = format!("delete-{idx}");
     if cmd == "book-delete" && d.pending != confirmation {
-        let copy = d.book.copies.get(idx).ok_or("版本不存在")?;
+        let name = if d.use_datacore {
+            d.versions.get(idx).map(|v| v.name.as_str())
+        } else {
+            d.book.copies.get(idx).map(|c| c.name.as_str())
+        }
+        .ok_or("版本不存在")?;
         d.pending = confirmation;
         ui.set_course_pending(s(d.pending.as_str()));
         ui.set_course_message(s(format!(
-            "再次点击删除将永久移除「{}」，桌面课表保持不变。",
-            copy.name
+            "再次点击删除将永久移除「{name}」，桌面课表保持不变。"
         )));
         return Ok(());
     }
     d.pending.clear();
     ui.set_course_pending(s(""));
+    if d.use_datacore {
+        if cmd == "book-load" {
+            let ver = d.versions.get(idx).ok_or("版本不存在")?.clone();
+            let raw = ver.data.to_string();
+            model::parse_error(&raw)?;
+            d.grid = grid(&ver.data);
+            d.data = ver.data;
+            d.settings["dataJson"] = json!(raw);
+            d.settings["firstWeekStart"] = json!(ver.term.first_week_start);
+            d.settings["lastWeek"] = json!(ver.term.last_week);
+            d.settings["lastWeekEnd"] = json!(ver.term.last_week_end);
+            d.settings["currentWeek"] = json!(ver.term.fallback_current_week);
+            d.restored = true;
+            d.was_sample = false;
+            d.data_edited = true;
+            d.term_edited = true;
+            d.dirty = true;
+            d.invalid = false;
+            ui.set_course_tab(0);
+            show(ui, d);
+            ui.set_course_message(s(format!(
+                "已载入「{}」到草稿，确认保存后才会替换桌面课表。",
+                ver.name
+            )));
+            return Ok(());
+        }
+        let op = match cmd {
+            "book-title" => ScheduleCoreOp::RenameProfile {
+                profile_id: d.profile_id.clone(),
+                name: text.into(),
+            },
+            "book-copy" => ScheduleCoreOp::CaptureVersion {
+                profile_id: d.profile_id.clone(),
+                name: text.into(),
+            },
+            "book-rename" => ScheduleCoreOp::RenameVersion {
+                profile_id: d.profile_id.clone(),
+                index: idx,
+                name: text.into(),
+            },
+            "book-delete" => ScheduleCoreOp::DeleteVersion {
+                profile_id: d.profile_id.clone(),
+                index: idx,
+            },
+            _ => return Err("版本操作无效".into()),
+        };
+        let rev = d.core_revision;
+        let cur_idx = ui.get_course_instance().max(0) as usize;
+        crate::security::mutate(crate::security::Op::SaveScheduleCore {
+            expected_revision: rev,
+            op,
+        })?;
+        open(ui, st, cur_idx);
+        ui.set_course_tab(4);
+        ui.set_course_message(s(match cmd {
+            "book-title" => "已更新课程表名称",
+            "book-copy" => "已另存当前课表、学期和调休记录",
+            "book-rename" => "已更新版本名称",
+            _ => "已删除该版本",
+        }));
+        refresh(ui, st);
+        return Ok(());
+    }
     let op = match cmd {
         "book-title" => BookOp::Title(text.into()),
         "book-copy" => BookOp::Capture(text.into(), d.original.clone()),
@@ -317,7 +524,22 @@ pub(super) fn check_day(ui: &PanelWindow, d: &mut Draft) {
 }
 fn show_term(ui: &PanelWindow, d: &Draft) {
     ui.set_course_today(date_number(&d.today));
-    let term = model::term(&paths::data_dir(), &d.id, &d.settings, &d.today);
+    let term = if d.use_datacore {
+        model::term_from_fields(
+            d.settings["firstWeekStart"].as_str().unwrap_or(""),
+            d.settings["lastWeek"].as_i64().unwrap_or(21) as i32,
+            d.settings["lastWeekEnd"].as_str().unwrap_or(""),
+            d.settings["currentWeek"].as_i64().unwrap_or(15) as i32,
+            &d.today,
+        )
+        .map(|ws| model::Term {
+            start: ws.start,
+            week: ws.week,
+            message: ws.message,
+        })
+    } else {
+        model::term(&paths::data_dir(), &d.id, &d.settings, &d.today)
+    };
     let (start, label, even) = match term {
         Ok(t) => (
             t.start,
@@ -349,6 +571,66 @@ fn show_term(ui: &PanelWindow, d: &Draft) {
 fn legacy(r: &Value) -> bool {
     r["holiday"] == true || r["patches"].as_array().is_some_and(|p| !p.is_empty())
 }
+pub(super) fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+
+    const CF_UNICODETEXT: u32 = 13;
+    const GMEM_MOVEABLE: u32 = 0x0002;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalAlloc(u_flags: u32, dw_bytes: usize) -> *mut c_void;
+        fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(h_mem: *mut c_void) -> i32;
+        fn GlobalFree(h_mem: *mut c_void) -> *mut c_void;
+    }
+
+    let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let bytes = utf16.len().saturating_mul(std::mem::size_of::<u16>());
+
+    unsafe {
+        let mut opened = false;
+        for _ in 0..5 {
+            if OpenClipboard(None).is_ok() {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if !opened {
+            return Err("无法打开系统剪贴板，请稍后再试".into());
+        }
+
+        let res = (|| -> Result<(), String> {
+            EmptyClipboard().map_err(|_| "清空剪贴板失败".to_string())?;
+            let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if hmem.is_null() {
+                return Err("剪贴板内存分配失败".into());
+            }
+            let ptr = GlobalLock(hmem) as *mut u16;
+            if ptr.is_null() {
+                let _ = GlobalFree(hmem);
+                return Err("剪贴板内存锁定失败".into());
+            }
+            std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
+            let _ = GlobalUnlock(hmem);
+
+            if SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem))).is_err() {
+                let _ = GlobalFree(hmem);
+                return Err("写入剪贴板失败".into());
+            }
+            Ok(())
+        })();
+
+        let _ = CloseClipboard();
+        res
+    }
+}
+
 pub(super) fn date_number(text: &str) -> i32 {
     text.replace('-', "")
         .parse::<i32>()
@@ -376,8 +658,16 @@ fn show(ui: &PanelWindow, d: &Draft) {
     ui.set_course_dirty(d.dirty);
     ui.set_course_invalid(d.invalid);
     ui.set_course_pending(s(d.pending.as_str()));
-    ui.set_course_undo(d.undo.is_some());
-    ui.set_course_sample(d.settings["dataJson"] == "");
+    ui.set_course_undo(if d.use_datacore {
+        d.undo_dc.is_some()
+    } else {
+        d.undo.is_some()
+    });
+    ui.set_course_sample(if d.use_datacore {
+        d.was_sample && !d.data_edited && !d.restored
+    } else {
+        d.settings["dataJson"] == ""
+    });
     show_term(ui, d);
     ui.set_course_last(d.settings["lastWeek"].as_i64().unwrap_or(21) as i32);
     let rules = d.data["exceptions"]
@@ -513,7 +803,7 @@ pub(super) fn action(
         return Ok(());
     }
     if cmd.starts_with("book-") {
-        return manage_book(ui, d, cmd, idx, text);
+        return manage_book(ui, st, cmd, idx, text);
     }
     if cmd == "cancel" {
         d.pending.clear();
@@ -565,6 +855,7 @@ pub(super) fn action(
         d.grid = grid(&data);
         d.data = data;
         d.invalid = false;
+        d.data_edited = true;
         ui.set_course_tab(0);
         ui.set_course_message(s(format!("已导入草稿 · {}。请核对后保存。", summary(d))));
     } else if d.invalid {
@@ -577,6 +868,104 @@ pub(super) fn action(
                 .all(|c| c["subject"].as_str().unwrap_or("").is_empty())
         }) {
             return Err("空节次不会写入课表，请填写科目或移除该行".into());
+        }
+        if d.use_datacore {
+            let is_sample = d.was_sample && !d.restored && !d.data_edited && d.data == d.initial;
+            let raw_json = if is_sample {
+                String::new()
+            } else {
+                d.data.to_string()
+            };
+            let term_cfg = TermConfig {
+                revision: d.term_revision,
+                first_week_start: d.settings["firstWeekStart"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string(),
+                last_week: d.settings["lastWeek"].as_i64().unwrap_or(21) as i32,
+                last_week_end: d.settings["lastWeekEnd"].as_str().unwrap_or("").to_string(),
+                fallback_current_week: d.settings["currentWeek"].as_i64().unwrap_or(15) as i32,
+            };
+            term_cfg.validate(&d.today)?;
+            model::validate_with_term(
+                &raw_json,
+                &term_cfg.first_week_start,
+                term_cfg.last_week,
+                &term_cfg.last_week_end,
+                term_cfg.fallback_current_week,
+                &d.today,
+            )?;
+            if d.pending != "save" {
+                d.pending = "save".into();
+                ui.set_course_message(s(format!("将更新 {}。确认后同步至桌面。", summary(d))));
+                show(ui, d);
+                return Ok(());
+            }
+            let undo_dc = (
+                d.initial.clone(),
+                d.initial_term.clone(),
+                d.was_sample,
+                d.has_term_override,
+            );
+            let id = d.id.clone();
+            let profile_id = d.profile_id.clone();
+            let data = d.data.clone();
+            let update_global_term = d.term_edited && !d.has_term_override && d.profile_count <= 1;
+            let term_override = if update_global_term {
+                None
+            } else if d.term_edited || d.has_term_override {
+                Some(term_cfg.clone())
+            } else {
+                None
+            };
+            let term_rev = d.term_revision;
+            let mut core_rev = d.core_revision;
+            if update_global_term {
+                crate::security::mutate(crate::security::Op::SaveTerm {
+                    expected_revision: term_rev,
+                    term: term_cfg,
+                })?;
+            }
+            crate::security::mutate(crate::security::Op::SaveScheduleCore {
+                expected_revision: core_rev,
+                op: ScheduleCoreOp::SaveProfile {
+                    profile_id: profile_id.clone(),
+                    name: None,
+                    is_sample,
+                    data,
+                    term_override,
+                },
+            })?;
+            core_rev += 1;
+            st.reload_teaching();
+            if st.teaching.schedule.bindings.get(&id).map(String::as_str)
+                != Some(profile_id.as_str())
+            {
+                crate::security::mutate(crate::security::Op::SaveScheduleCore {
+                    expected_revision: core_rev,
+                    op: ScheduleCoreOp::BindInstance {
+                        instance_id: id.clone(),
+                        profile_id,
+                    },
+                })?;
+            }
+            notify();
+            st.reload_layout();
+            let n = st
+                .layout
+                .instances
+                .iter()
+                .filter(|i| model::matches(i))
+                .position(|i| i.id == id)
+                .unwrap_or(0);
+            open(ui, st, n);
+            if st.course.id == id {
+                st.course.undo_dc = Some(undo_dc);
+            }
+            ui.set_course_undo(st.course.undo_dc.is_some());
+            ui.set_course_message(s("已保存并通知桌面刷新"));
+            refresh(ui, st);
+            return Ok(());
         }
         let c = change(d);
         c.validate(&paths::data_dir())?;
@@ -610,15 +999,37 @@ pub(super) fn action(
         refresh(ui, st);
         return Ok(());
     } else if cmd == "undo" {
-        let (data, original) = d.undo.take().ok_or("没有可撤销的保存")?;
-        d.grid = grid(&data);
-        d.data = data;
-        d.restored = true;
-        d.settings = model::defaults();
-        for (k, v) in original.as_object().unwrap() {
-            d.settings[k] = v.clone();
+        if d.use_datacore {
+            let (data, term, was_sample, has_override) =
+                d.undo_dc.take().ok_or("没有可撤销的保存")?;
+            d.grid = grid(&data);
+            d.data = data;
+            d.restored = !was_sample;
+            d.was_sample = was_sample;
+            d.has_term_override = has_override;
+            d.term_edited = true;
+            d.data_edited = !was_sample;
+            d.settings["firstWeekStart"] = json!(term.first_week_start);
+            d.settings["lastWeek"] = json!(term.last_week);
+            d.settings["lastWeekEnd"] = json!(term.last_week_end);
+            d.settings["currentWeek"] = json!(term.fallback_current_week);
+            d.settings["dataJson"] = json!(if was_sample {
+                String::new()
+            } else {
+                d.data.to_string()
+            });
+            ui.set_course_message(s("已恢复上次保存前的草稿，确认保存后生效"));
+        } else {
+            let (data, original) = d.undo.take().ok_or("没有可撤销的保存")?;
+            d.grid = grid(&data);
+            d.data = data;
+            d.restored = true;
+            d.settings = model::defaults();
+            for (k, v) in original.as_object().unwrap() {
+                d.settings[k] = v.clone();
+            }
+            ui.set_course_message(s("已恢复上次保存前的草稿，确认保存后生效"));
         }
-        ui.set_course_message(s("已恢复上次保存前的草稿，确认保存后生效"));
     } else {
         let rule = ui.get_course_rule() as usize;
         match cmd {
@@ -632,6 +1043,7 @@ pub(super) fn action(
                 if d.settings["firstWeekStart"] == "" {
                     d.settings["firstWeekStart"] = json!(ui.get_course_first().as_str());
                 }
+                d.term_edited = true;
                 show_term(ui, d);
             }
             "new-rule" | "date" => {
@@ -653,6 +1065,7 @@ pub(super) fn action(
                 } else {
                     rules.get_mut(rule).ok_or("请选择日期")?["date"] = json!(date);
                 }
+                d.data_edited = true;
             }
             "del-rule" => {
                 if let Some(rules) = d.data["exceptions"]
@@ -660,6 +1073,7 @@ pub(super) fn action(
                     .filter(|r| rule < r.len())
                 {
                     rules.remove(rule);
+                    d.data_edited = true;
                 }
             }
             "weekday" | "parity" => {
@@ -678,10 +1092,12 @@ pub(super) fn action(
                 if r["parity"].is_null() || r["parity"] == "auto" {
                     r["parity"] = json!(if ui.get_course_even() { "even" } else { "odd" });
                 }
+                d.data_edited = true;
             }
             _ => {
                 edit_grid(&mut d.grid, cmd, idx, text)?;
                 apply_grid(&mut d.data, &d.grid);
+                d.data_edited = true;
             }
         }
     }
@@ -768,6 +1184,7 @@ mod tests {
         platform::set_platform(Box::new(Offscreen)).unwrap();
         let ui = PanelWindow::new().unwrap();
         ui.set_ui_font(s("Microsoft YaHei UI"));
+        ui.set_history_only(false);
         ui.set_page(9);
         ui.set_course_ready(true);
         ui.set_course_instances(ModelRc::new(VecModel::from(vec![s("课程表 1")])));
@@ -916,11 +1333,6 @@ mod tests {
         click(746., 429.);
         click(942., 650.);
         assert_eq!(picked.borrow().as_str(), "targetDate=2028-03-01");
-        let sync = model::CalendarSync::Synced {
-            current: 16,
-            total: 21,
-            source: Some("高一（3）班".into()),
-        };
         let sched_inst = Instance {
             id: "s1".into(),
             package: "dev.classwidget.schedule".into(),
@@ -932,7 +1344,7 @@ mod tests {
             h: 14,
             settings: Map::new(),
         };
-        let (note, act) = settings_sync_banner(&sched_inst, &sync);
+        let (note, act) = settings_sync_banner(&sched_inst);
         ui.set_settings_title(s("课程表 · 高一（3）班"));
         ui.set_settings_sync_note(s(note));
         ui.set_settings_sync_action(s(act));
@@ -958,7 +1370,7 @@ mod tests {
             h: 2,
             settings: Map::new(),
         };
-        let (note, act) = settings_sync_banner(&cal_inst, &sync);
+        let (note, act) = settings_sync_banner(&cal_inst);
         ui.set_settings_title(s("教学周历"));
         ui.set_settings_sync_note(s(note));
         ui.set_settings_sync_action(s(act));

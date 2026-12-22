@@ -1,0 +1,375 @@
+/* Keep the five teaching destinations on one line on classroom displays. */
+.top nav button {
+  white-space: nowrap;
+}
+@media (max-width: 1460px) {
+  .top nav {
+    gap: 0;
+  }
+  .top nav button {
+    padding-inline: 8px;
+  }
+  .top,
+  .top-actions {
+    gap: 6px;
+  }
+}
+@media (max-width: 1330px) {
+  .top-actions .role {
+    display: none;
+  }
+}
+@media (max-width: 1110px) {
+  .top {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .top nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .top nav button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 560px) {
+  .top nav button {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+  .top nav button svg {
+    display: none;
+  }
+}
+.tt {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tt .box {
+  padding: 14px 19px;
+}
+.tt-top,
+.tt-controls,
+.tt-week,
+.tt-actions,
+.tt-toggle,
+.tt-option,
+.tt-version,
+.tt-term {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tt-top {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.tt-top button {
+  border: 1px solid transparent;
+  color: var(--sub);
+  padding: 5px 13px;
+  min-height: 36px;
+  font-size: 15px;
+}
+.tt-top button[aria-pressed='true'],
+.tt-top button:hover,
+.tt-controls button[aria-pressed='true'] {
+  background: var(--ice);
+  color: var(--blue);
+  font-weight: 600;
+}
+.tt-top button.text-btn {
+  color: var(--blue);
+  font-size: 14px;
+}
+.tt-controls {
+  margin: 12px 0;
+  gap: 10px 16px;
+}
+.tt-week {
+  gap: 2px;
+}
+.tt-week strong {
+  text-align: center;
+  min-width: 98px;
+}
+.tt-toggle {
+  gap: 0;
+  border-radius: 8px;
+  padding: 3px;
+  background: var(--bg);
+}
+.tt-toggle button {
+  font-size: 13px;
+  color: var(--sub);
+  background: none;
+  border: none;
+  min-height: 28px;
+  padding: 3px 14px;
+  border-radius: 6px;
+}
+.tt-toggle button[aria-pressed='true'] {
+  background: var(--paper);
+  box-shadow: 0 1px 4px #18304a1a;
+}
+.tt-option {
+  gap: 5px;
+  color: var(--sub);
+  cursor: pointer;
+}
+.tt-option input {
+  min-height: auto;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.tt-end,
+.tt-actions {
+  margin-left: auto;
+}
+.tt-actions {
+  gap: 7px;
+}
+.tt-scroll {
+  max-height: min(65vh, 740px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.tt-table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tt-table th {
+  background: var(--bg);
+  font-size: 13px;
+  color: var(--sub);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.tt-table th:first-child {
+  width: 60px;
+}
+.tt-table th:nth-child(2),
+.tt-table th:nth-child(3) {
+  width: 74px;
+}
+.tt-table th[aria-label] {
+  width: 42px;
+}
+.tt-table th.tt-current {
+  color: var(--blue);
+  background: var(--ice);
+}
+.tt-table th button,
+.tt-actual button {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  background: none;
+  border: none;
+  font-weight: 600;
+  padding: 5px;
+}
+.tt-table th small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.tt-table th button span {
+  color: var(--warm);
+  font-size: 12px;
+}
+.tt-table td {
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  padding: 3px;
+}
+.tt-table td:last-child {
+  border-right: none;
+}
+.tt-table td:nth-child(-n + 3),
+.tt-actual {
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--sub);
+}
+.tt-table input,
+.tt-cell button,
+.tt-table td button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  text-align: center;
+  min-height: 34px;
+  padding: 4px;
+}
+.tt-table input {
+  width: 100%;
+  font-size: 15px;
+  font-weight: 500;
+}
+.tt-table td:nth-child(-n + 3) input {
+  font-size: 14px;
+}
+.tt-table input:not([readonly]):hover,
+.tt-table button:hover {
+  border-color: var(--blue);
+  background: var(--ice);
+  color: var(--blue);
+}
+.tt-table input:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+  background: var(--paper);
+}
+.tt-cell {
+  display: flex;
+  align-items: center;
+}
+.tt-cell button {
+  font-size: 12px;
+  color: var(--sub);
+  flex: none;
+  width: 27px;
+}
+.tt-split button {
+  color: var(--blue);
+  background: var(--ice) !important;
+  font-weight: bold;
+}
+.tt-cell .tt-annotated {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.tt-table .icon-btn {
+  color: var(--sub);
+}
+.tt-table .icon-btn:hover {
+  color: var(--red);
+  border-color: var(--red);
+}
+.tt .note {
+  margin: 10px 0 1px;
+  font-size: 13px;
+}
+.tt-empty {
+  padding: 36px 12px;
+  text-align: center;
+  color: var(--sub);
+}
+.tt-detail {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 10px;
+  align-items: center;
+}
+.tt-detail b {
+  color: var(--blue);
+  padding-top: 25px;
+}
+.tt .tt-save {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
+  box-shadow: 0 5px 14px #193f6a09;
+}
+.tt-save .tt-controls {
+  margin: 0;
+}
+.tt-message {
+  color: var(--sub);
+}
+.tt-warning {
+  background: var(--sun);
+  color: var(--warm);
+  padding: 9px 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  margin-bottom: 10px;
+}
+.tt-warning button {
+  margin-inline: 9px;
+}
+.tt-day-row,
+.tt-version {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-block: 9px;
+  overflow-wrap: anywhere;
+}
+.tt-day-row time,
+.tt-term {
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.tt-day-row time {
+  min-width: 106px;
+}
+.tt-day-row > span:first-child {
+  min-width: 68px;
+}
+.tt-day-row strong,
+.tt-version strong {
+  font-size: 16px;
+}
+.tt-term {
+  margin-top: 14px;
+}
+.tt-changes {
+  margin: 10px 0;
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.tt-changes summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.tt-changes ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.tt-changes li {
+  margin: 5px 0;
+}
+.tt-json {
+  width: 100%;
+  min-height: min(37vh, 300px);
+  font:
+    13px/1.5 Consolas,
+    monospace;
+}
+@media (max-width: 740px) {
+  .tt .box {
+    padding: 10px;
+  }
+  .tt-top {
+    gap: 3px;
+  }
+  .tt-top button {
+    padding-inline: 5px;
+    font-size: 14px;
+  }
+  .tt-top svg {
+    display: none;
+  }
+  .tt-save .tt-controls {
+    gap: 7px;
+  }
+  .tt .tt-save {
+    bottom: 0;
+  }
+}

@@ -1,24 +1,7 @@
 [
   {
-    "title": "基础设置",
+    "title": "显示设置",
     "settings": {
-      "currentWeek": {
-        "type": "number",
-        "label": "当前教学周",
-        "default": 15,
-        "min": 1,
-        "max": 99,
-        "step": 1,
-        "description": "手动设置，不随自然周自动递增；请勿超过学期总周数。"
-      },
-      "totalWeeks": {
-        "type": "number",
-        "label": "学期总周数",
-        "default": 21,
-        "min": 1,
-        "max": 99,
-        "step": 1
-      },
       "showWeekday": {
         "type": "boolean",
         "label": "显示星期",

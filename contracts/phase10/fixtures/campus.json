@@ -1,0 +1,1169 @@
+{
+  "school": {
+    "schoolId": "demo-school",
+    "name": "虚构星桥学校",
+    "timeZone": "Asia/Shanghai"
+  },
+  "clock": "2026-12-16T02:00:00Z",
+  "credentials": {
+    "schoolAdmin": {
+      "username": "admin",
+      "password": "Demo-Admin-101A"
+    },
+    "homeroom": {
+      "username": "teacher-a",
+      "password": "Demo-Teacher-A-101A"
+    },
+    "crossClass": {
+      "username": "teacher-b",
+      "password": "Demo-Teacher-B-101A"
+    },
+    "invited": {
+      "username": "invited",
+      "password": "Demo-Invited-101A",
+      "activationCode": "DEMO-INVITE-101A"
+    }
+  },
+  "classes": [
+    {
+      "classId": "class-a",
+      "name": "虚构一班",
+      "deviceName": "虚构一班教室电脑",
+      "students": [
+        {
+          "studentId": "a-01",
+          "number": "01",
+          "name": "李明",
+          "active": true
+        },
+        {
+          "studentId": "a-02",
+          "number": "02",
+          "name": "虚构学生02",
+          "active": true
+        },
+        {
+          "studentId": "a-03",
+          "number": "03",
+          "name": "虚构学生03",
+          "active": true
+        },
+        {
+          "studentId": "a-04",
+          "number": "04",
+          "name": "虚构学生04",
+          "active": true
+        },
+        {
+          "studentId": "a-05",
+          "number": "05",
+          "name": "虚构学生05",
+          "active": true
+        },
+        {
+          "studentId": "a-06",
+          "number": "06",
+          "name": "虚构学生06",
+          "active": true
+        },
+        {
+          "studentId": "a-07",
+          "number": "07",
+          "name": "李明",
+          "active": true
+        },
+        {
+          "studentId": "a-08",
+          "number": "08",
+          "name": "欧阳明",
+          "active": true
+        },
+        {
+          "studentId": "a-09",
+          "number": "09",
+          "name": "欧阳青",
+          "active": true
+        },
+        {
+          "studentId": "a-10",
+          "number": "10",
+          "name": "单安",
+          "active": true
+        },
+        {
+          "studentId": "a-11",
+          "number": "11",
+          "name": "区宁",
+          "active": true
+        },
+        {
+          "studentId": "a-12",
+          "number": "12",
+          "name": "解平",
+          "active": true
+        },
+        {
+          "studentId": "a-13",
+          "number": "13",
+          "name": "重华",
+          "active": true
+        },
+        {
+          "studentId": "a-14",
+          "number": "14",
+          "name": "曾乐",
+          "active": true
+        },
+        {
+          "studentId": "a-15",
+          "number": "15",
+          "name": "诸葛虚构长姓名演示",
+          "active": true
+        },
+        {
+          "studentId": "a-16",
+          "number": "16",
+          "name": "虚构学生16",
+          "active": true
+        },
+        {
+          "studentId": "a-17",
+          "number": "17",
+          "name": "虚构学生17",
+          "active": true
+        },
+        {
+          "studentId": "a-18",
+          "number": "18",
+          "name": "虚构学生18",
+          "active": true
+        },
+        {
+          "studentId": "a-19",
+          "number": "19",
+          "name": "虚构学生19",
+          "active": true
+        },
+        {
+          "studentId": "a-20",
+          "number": "20",
+          "name": "虚构学生20",
+          "active": true
+        },
+        {
+          "studentId": "a-21",
+          "number": "21",
+          "name": "虚构学生21",
+          "active": true
+        },
+        {
+          "studentId": "a-22",
+          "number": "22",
+          "name": "虚构学生22",
+          "active": true
+        },
+        {
+          "studentId": "a-23",
+          "number": "23",
+          "name": "虚构学生23",
+          "active": true
+        },
+        {
+          "studentId": "a-24",
+          "number": "24",
+          "name": "虚构学生24",
+          "active": true
+        },
+        {
+          "studentId": "a-25",
+          "number": "25",
+          "name": "虚构学生25",
+          "active": true
+        },
+        {
+          "studentId": "a-26",
+          "number": "26",
+          "name": "虚构学生26",
+          "active": true
+        },
+        {
+          "studentId": "a-27",
+          "number": "27",
+          "name": "虚构学生27",
+          "active": true
+        },
+        {
+          "studentId": "a-28",
+          "number": "28",
+          "name": "虚构学生28",
+          "active": true
+        },
+        {
+          "studentId": "a-29",
+          "number": "29",
+          "name": "虚构学生29",
+          "active": true
+        },
+        {
+          "studentId": "a-30",
+          "number": "30",
+          "name": "虚构学生30",
+          "active": true
+        },
+        {
+          "studentId": "a-31",
+          "number": "31",
+          "name": "虚构学生31",
+          "active": true
+        },
+        {
+          "studentId": "a-32",
+          "number": "32",
+          "name": "虚构学生32",
+          "active": true
+        },
+        {
+          "studentId": "a-33",
+          "number": "33",
+          "name": "虚构学生33",
+          "active": true
+        },
+        {
+          "studentId": "a-34",
+          "number": "34",
+          "name": "虚构学生34",
+          "active": true
+        },
+        {
+          "studentId": "a-35",
+          "number": "35",
+          "name": "虚构学生35",
+          "active": true
+        },
+        {
+          "studentId": "a-36",
+          "number": "36",
+          "name": "虚构学生36",
+          "active": true
+        },
+        {
+          "studentId": "a-37",
+          "number": "37",
+          "name": "虚构学生37",
+          "active": true
+        },
+        {
+          "studentId": "a-38",
+          "number": "38",
+          "name": "虚构学生38",
+          "active": true
+        },
+        {
+          "studentId": "a-39",
+          "number": "39",
+          "name": "虚构学生39",
+          "active": true
+        },
+        {
+          "studentId": "a-40",
+          "number": "40",
+          "name": "虚构学生40",
+          "active": true
+        },
+        {
+          "studentId": "a-41",
+          "number": "41",
+          "name": "虚构学生41",
+          "active": true
+        },
+        {
+          "studentId": "a-42",
+          "number": "42",
+          "name": "虚构学生42",
+          "active": true
+        },
+        {
+          "studentId": "a-43",
+          "number": "43",
+          "name": "虚构学生43",
+          "active": true
+        },
+        {
+          "studentId": "a-44",
+          "number": "44",
+          "name": "虚构学生44",
+          "active": true
+        },
+        {
+          "studentId": "a-45",
+          "number": "45",
+          "name": "虚构学生45",
+          "active": true
+        },
+        {
+          "studentId": "a-46",
+          "number": "46",
+          "name": "虚构学生46",
+          "active": true
+        },
+        {
+          "studentId": "a-47",
+          "number": "47",
+          "name": "虚构学生47",
+          "active": true
+        },
+        {
+          "studentId": "a-48",
+          "number": "48",
+          "name": "虚构学生48",
+          "active": true
+        },
+        {
+          "studentId": "a-49",
+          "number": "49",
+          "name": "虚构学生49",
+          "active": true
+        }
+      ],
+      "terms": [
+        {
+          "termId": "term-a",
+          "name": "秋季虚构学期",
+          "firstMonday": "2026-08-31",
+          "weeks": 20,
+          "exceptions": []
+        }
+      ]
+    },
+    {
+      "classId": "class-b",
+      "name": "虚构二班",
+      "deviceName": "虚构二班教室电脑",
+      "students": [
+        {
+          "studentId": "b-01",
+          "number": "01",
+          "name": "李明",
+          "active": true
+        }
+      ],
+      "terms": [
+        {
+          "termId": "term-b",
+          "name": "秋季虚构学期",
+          "firstMonday": "2026-08-31",
+          "weeks": 20,
+          "exceptions": []
+        }
+      ]
+    }
+  ],
+  "plans": {
+    "weekly": {
+      "mode": "weekly",
+      "duties": "fixed",
+      "groups": [
+        {
+          "groupId": "g1",
+          "name": "第1组",
+          "members": [
+            {
+              "studentId": "a-01",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-06",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-11",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-16",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-21",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-26",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-31",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-36",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-41",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-46",
+              "area": "区域1"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-01"
+          }
+        },
+        {
+          "groupId": "g2",
+          "name": "第2组",
+          "members": [
+            {
+              "studentId": "a-02",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-07",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-12",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-17",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-22",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-27",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-32",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-37",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-42",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-47",
+              "area": "区域2"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-02"
+          }
+        },
+        {
+          "groupId": "g3",
+          "name": "第3组",
+          "members": [
+            {
+              "studentId": "a-03",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-08",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-13",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-18",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-23",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-28",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-33",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-38",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-43",
+              "area": "区域3"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-03"
+          }
+        },
+        {
+          "groupId": "g4",
+          "name": "第4组",
+          "members": [
+            {
+              "studentId": "a-04",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-09",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-14",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-19",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-24",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-29",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-34",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-39",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-44",
+              "area": "区域4"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-04"
+          }
+        },
+        {
+          "groupId": "g5",
+          "name": "第5组",
+          "members": [
+            {
+              "studentId": "a-05",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-10",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-15",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-20",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-25",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-30",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-35",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-40",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-45",
+              "area": "区域5"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-05"
+          }
+        }
+      ]
+    },
+    "alternating": {
+      "mode": "alternating",
+      "duties": "fixed",
+      "groups": [
+        {
+          "groupId": "g1",
+          "name": "第1组",
+          "members": [
+            {
+              "studentId": "a-01",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-11",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-21",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-31",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-41",
+              "area": "区域1"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-01"
+          }
+        },
+        {
+          "groupId": "g2",
+          "name": "第2组",
+          "members": [
+            {
+              "studentId": "a-02",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-12",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-22",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-32",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-42",
+              "area": "区域2"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-02"
+          }
+        },
+        {
+          "groupId": "g3",
+          "name": "第3组",
+          "members": [
+            {
+              "studentId": "a-03",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-13",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-23",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-33",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-43",
+              "area": "区域3"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-03"
+          }
+        },
+        {
+          "groupId": "g4",
+          "name": "第4组",
+          "members": [
+            {
+              "studentId": "a-04",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-14",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-24",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-34",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-44",
+              "area": "区域4"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-04"
+          }
+        },
+        {
+          "groupId": "g5",
+          "name": "第5组",
+          "members": [
+            {
+              "studentId": "a-05",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-15",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-25",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-35",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-45",
+              "area": "区域5"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-05"
+          }
+        },
+        {
+          "groupId": "g6",
+          "name": "第6组",
+          "members": [
+            {
+              "studentId": "a-06",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-16",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-26",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-36",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-46",
+              "area": "区域6"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-06"
+          }
+        },
+        {
+          "groupId": "g7",
+          "name": "第7组",
+          "members": [
+            {
+              "studentId": "a-07",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-17",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-27",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-37",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-47",
+              "area": "区域7"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-07"
+          }
+        },
+        {
+          "groupId": "g8",
+          "name": "第8组",
+          "members": [
+            {
+              "studentId": "a-08",
+              "area": "区域8"
+            },
+            {
+              "studentId": "a-18",
+              "area": "区域8"
+            },
+            {
+              "studentId": "a-28",
+              "area": "区域8"
+            },
+            {
+              "studentId": "a-38",
+              "area": "区域8"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-08"
+          }
+        },
+        {
+          "groupId": "g9",
+          "name": "第9组",
+          "members": [
+            {
+              "studentId": "a-09",
+              "area": "区域9"
+            },
+            {
+              "studentId": "a-19",
+              "area": "区域9"
+            },
+            {
+              "studentId": "a-29",
+              "area": "区域9"
+            },
+            {
+              "studentId": "a-39",
+              "area": "区域9"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-09"
+          }
+        },
+        {
+          "groupId": "g10",
+          "name": "第10组",
+          "members": [
+            {
+              "studentId": "a-10",
+              "area": "区域10"
+            },
+            {
+              "studentId": "a-20",
+              "area": "区域10"
+            },
+            {
+              "studentId": "a-30",
+              "area": "区域10"
+            },
+            {
+              "studentId": "a-40",
+              "area": "区域10"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-10"
+          }
+        }
+      ]
+    },
+    "continuous": {
+      "mode": "continuous",
+      "duties": "fixed",
+      "groups": [
+        {
+          "groupId": "g1",
+          "name": "第1组",
+          "members": [
+            {
+              "studentId": "a-01",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-08",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-15",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-22",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-29",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-36",
+              "area": "区域1"
+            },
+            {
+              "studentId": "a-43",
+              "area": "区域1"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-01"
+          }
+        },
+        {
+          "groupId": "g2",
+          "name": "第2组",
+          "members": [
+            {
+              "studentId": "a-02",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-09",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-16",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-23",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-30",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-37",
+              "area": "区域2"
+            },
+            {
+              "studentId": "a-44",
+              "area": "区域2"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-02"
+          }
+        },
+        {
+          "groupId": "g3",
+          "name": "第3组",
+          "members": [
+            {
+              "studentId": "a-03",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-10",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-17",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-24",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-31",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-38",
+              "area": "区域3"
+            },
+            {
+              "studentId": "a-45",
+              "area": "区域3"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-03"
+          }
+        },
+        {
+          "groupId": "g4",
+          "name": "第4组",
+          "members": [
+            {
+              "studentId": "a-04",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-11",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-18",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-25",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-32",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-39",
+              "area": "区域4"
+            },
+            {
+              "studentId": "a-46",
+              "area": "区域4"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-04"
+          }
+        },
+        {
+          "groupId": "g5",
+          "name": "第5组",
+          "members": [
+            {
+              "studentId": "a-05",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-12",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-19",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-26",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-33",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-40",
+              "area": "区域5"
+            },
+            {
+              "studentId": "a-47",
+              "area": "区域5"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-05"
+          }
+        },
+        {
+          "groupId": "g6",
+          "name": "第6组",
+          "members": [
+            {
+              "studentId": "a-06",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-13",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-20",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-27",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-34",
+              "area": "区域6"
+            },
+            {
+              "studentId": "a-41",
+              "area": "区域6"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-06"
+          }
+        },
+        {
+          "groupId": "g7",
+          "name": "第7组",
+          "members": [
+            {
+              "studentId": "a-07",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-14",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-21",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-28",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-35",
+              "area": "区域7"
+            },
+            {
+              "studentId": "a-42",
+              "area": "区域7"
+            }
+          ],
+          "leadership": {
+            "policy": "fixed",
+            "captainId": "a-07"
+          }
+        }
+      ],
+      "rotation": {
+        "startDate": "2026-08-31",
+        "startGroupId": "g1"
+      }
+    }
+  }
+}

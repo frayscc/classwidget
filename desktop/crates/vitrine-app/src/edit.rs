@@ -1584,8 +1584,15 @@ impl EditMode {
                 max,
             } => {
                 let g = self.geometry(monitor)?;
-                let min_px = g.rect(0, 0, min.0, min.1);
-                let max_px = g.rect(0, 0, max.0.min(g.cols), max.1.min(g.rows));
+                let (x, y) = g.snap(drag.from.left as f32, drag.from.top as f32);
+                let x = x.clamp(0, (g.cols - 1).max(0));
+                let y = y.clamp(0, (g.rows - 1).max(0));
+                let max_cw = max.0.min((g.cols - x).max(1));
+                let max_ch = max.1.min((g.rows - y).max(1));
+                let min_cw = min.0.min(max_cw);
+                let min_ch = min.1.min(max_ch);
+                let min_px = g.rect(0, 0, min_cw, min_ch);
+                let max_px = g.rect(0, 0, max_cw, max_ch);
                 let w = ((drag.from.right - drag.from.left) + dx).clamp(
                     min_px.right - min_px.left,
                     (max_px.right - max_px.left).max(min_px.right - min_px.left),
@@ -1600,10 +1607,9 @@ impl EditMode {
                     right: drag.from.left + w,
                     bottom: drag.from.top + h,
                 };
-                let (x, y) = g.snap(drag.from.left as f32, drag.from.top as f32);
-                let cw = g.span(w as f32).clamp(min.0, max.0);
-                let ch = g.span(h as f32).clamp(min.1, max.1);
-                let target = g.clamp(x, y, cw, ch);
+                let cw = g.span(w as f32).clamp(min_cw, max_cw);
+                let ch = g.span(h as f32).clamp(min_ch, max_ch);
+                let target = (x, y, cw, ch);
                 drag.valid = !Self::collides(items, monitor, target, Some(id));
                 drag.target = Some((monitor.clone(), target));
                 Some(Action::Preview {
@@ -3415,6 +3421,32 @@ mod tests {
             actions.as_slice(),
             [Action::Cancel { id, .. }] if id == "a"
         ));
+    }
+
+    #[test]
+    fn resize_clamps_to_screen_edges_without_sliding_origin() {
+        let mut m = mode();
+        let g = m.geometry(PRIMARY).unwrap();
+        let x = g.cols - 4;
+        let y = g.rows - 3;
+        let mut edge = item("edge", (x, y, 2, 2));
+        edge.max = (16, 14);
+        let items = vec![edge];
+        let r = m.frame_px(&items[0]).unwrap();
+        let from = pt(r.right - 4, r.bottom - 4);
+        let actions = drag(&mut m, &items, from, pt(from.x + 2000, from.y + 2000));
+        match actions.as_slice() {
+            [
+                Action::Commit {
+                    id, cells, from, ..
+                },
+            ] => {
+                assert_eq!(id, "edge");
+                assert_eq!(*cells, (x, y, 4, 3));
+                assert_eq!((from.left, from.top), (r.left, r.top));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     // ── gallery ──

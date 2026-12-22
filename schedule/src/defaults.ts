@@ -1,7 +1,0 @@
-import type { ScheduleData } from "./types";
-const times = [["07:40", "08:20"], ["08:30", "09:10"], ["09:40", "10:20"], ["10:30", "11:10"], ["14:00", "14:40"], ["14:50", "15:30"]];
-const odd = [["语文", "数学", "物理", "英语", "体育", "班会"], ["数学", "英语", "语文", "化学", "历史"], ["英语", "物理", "数学", "语文", "音乐", "自习"], ["语文", "数学", "英语", "道法", "体育", "自习"], ["数学", "语文", "化学", "英语", "劳动"]];
-const even = [["英语", "数学", "化学", "语文", "体育", "自习"], ["语文", "物理", "英语", "数学", "美术"], ["数学", "英语", "历史", "物理", "体育"], ["英语", "化学", "语文", "数学", "音乐", "班会"], ["语文", "数学", "英语", "道法", "劳动"]];
-const days = (week: string[][]) => Object.fromEntries(week.map((subjects, day) => [String(day + 1), subjects.map((subject, i) => ({ id: String(i + 1), subject, start: times[i][0], end: times[i][1] }))]));
-export const sampleData: ScheduleData = { version: 1, odd: days(odd), even: days(even), exceptions: [] };
-export const defaults = { currentWeek: 15, firstWeekStart: "", lastWeek: 21, lastWeekEnd: "", dataJson: "", theme: "auto" };

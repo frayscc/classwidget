@@ -1,0 +1,19 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /studio
+COPY studio/package.json studio/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY studio/index.html studio/tsconfig.json ./
+COPY studio/src/ ./src/
+COPY src/schedule/ /src/schedule/
+COPY contracts/phase10/timetable-model.* contracts/phase10/countdown-model.* /contracts/phase10/
+COPY src/countdown/ /src/countdown/
+COPY src/school-calendar/ /src/school-calendar/
+RUN VITE_STUDIO_MODE=production VITE_STUDIO_HISTORICAL_CORRECTIONS=1 npm run build \
+    && test -s dist/index.html && test -d dist/assets
+
+FROM caddy:2.10-alpine
+WORKDIR /srv/studio
+COPY --from=build /studio/dist/ ./
+COPY deploy/pilot/Caddyfile /etc/caddy/classwidget.Caddyfile
+COPY deploy/hub/classwidget.sh /etc/caddy/classwidget.sh
+EXPOSE 8080

@@ -1,0 +1,366 @@
+[
+  {
+    "schema": "AttendanceWrite",
+    "value": {
+      "operationId": "save-day",
+      "type": "save",
+      "date": "2026-12-17",
+      "rosterRevision": 1,
+      "attendanceRevision": 1,
+      "morning": {"marked":true,"entries":[{"studentId":"s01","status":"leave"}]},
+      "afternoon": {"marked":true,"entries":[{"studentId":"s01","status":"leave"}]}
+    }
+  },
+  {
+    "schema": "DeviceAttendanceWrite",
+    "value": {
+      "operationId": "record-student",
+      "bindingId": "classroom",
+      "generation": 1,
+      "date": "2026-12-17",
+      "rosterRevision": 1,
+      "attendanceRevision": 1,
+      "period": "allDay",
+      "status": "leave",
+      "number": "001"
+    }
+  },
+  {
+    "schema": "AttendanceDisplay",
+    "value": {
+      "date": "2026-12-17",
+      "rosterRevision": 1,
+      "attendanceRevision": 1,
+      "expectedCount": 2,
+      "morning": {"marked":true,"presentCount":1,"lateCount":0,"leaveCount":1,"entries":[{"name":"小林","status":"leave"}]},
+      "afternoon": {"marked":true,"presentCount":1,"lateCount":0,"leaveCount":1,"entries":[{"name":"小林","status":"leave"}]},
+      "leaveRanking": [{"name":"小林","count":1}],
+      "lateRanking": []
+    }
+  },
+  {
+    "schema": "SchoolCalendarWrite",
+    "value": {
+      "operationId": "publish-school-calendar",
+      "schoolCalendarRevision": 0,
+      "terms": [{"termId":"school-fall","name":"秋季","firstMonday":"2026-08-31","weeks":20,"exceptions":[{"date":"2026-12-18","type":"cancel"}]}],
+      "notes": [{"date":"2026-12-18","text":"教师培训"},{"date":"2027-02-01","text":"返校准备"}]
+    }
+  },
+  {
+    "schema": "CountdownsWrite",
+    "value": {
+      "operationId": "publish-countdowns",
+      "countdownRevision": 0,
+      "events": [
+        {"id":"exam","eventName":"期末考试","targetDate":"2027-01-15","targetTime":"08:00","startDate":"2026-12-16","enabled":true,"showTargetDate":true,"showDays":true,"showProgress":true},
+        {"id":"break","eventName":"寒假","targetDate":"2027-01-18","targetTime":"","startDate":"","enabled":false,"showTargetDate":true,"showDays":false,"showProgress":false}
+      ]
+    }
+  },
+  {
+    "schema": "TimetableWrite",
+    "value": {
+      "operationId": "publish-timetable",
+      "timetableRevision": 0,
+      "calendarRevision": 1,
+      "data": {
+        "version": 1,
+        "odd": {
+          "1": [{"id":"1","start":"08:00","end":"08:40","subject":"语文"}],
+          "2": [], "3": [], "4": [], "5": []
+        },
+        "even": {
+          "1": [{"id":"1","start":"08:10","end":"08:50","subject":"数学","note":"双周作息"}],
+          "2": [], "3": [{"id":"1","start":"09:00","end":"09:40","subject":"英语"}], "4": [], "5": []
+        },
+        "exceptions": [{"date":"2026-12-16","patches":[{"id":"1","subject":"美术"}]}]
+      },
+      "versions": []
+    }
+  },
+  {
+    "schema": "DutyAction",
+    "value": {
+      "operationId": "action-1",
+      "type": "skip",
+      "date": "2026-12-16",
+      "studentId": "a-01",
+      "guard": {"rosterRevision":1,"calendarRevision":1,"planRevision":1,"dayRevision":0,"leaveRevision":1}
+    }
+  },
+  {
+    "schema": "DutyAction",
+    "value": {
+      "operationId": "action-2",
+      "type": "skip",
+      "date": "2026-12-16",
+      "studentId": "a-01",
+      "guard": {"rosterRevision":1,"calendarRevision":1,"planRevision":1,"dayRevision":0,"leaveRevision":1},
+      "challengeId": "challenge-1"
+    }
+  },
+  {
+    "schema": "Challenge",
+    "value": {
+      "code": "LEAVE_UNKNOWN",
+      "reason": "SOURCE_OFFLINE",
+      "challengeId": "challenge-1",
+      "expiresIn": 60,
+      "requestId": "req-1"
+    }
+  },
+  {
+    "schema": "Challenge",
+    "value": {
+      "code": "LEAVE_PRESENT",
+      "reason": "ON_LEAVE",
+      "challengeId": "challenge-2",
+      "expiresIn": 60,
+      "requestId": "req-2"
+    }
+  },
+  {
+    "schema": "Error",
+    "value": {
+      "code": "REVISION_CONFLICT",
+      "reason": "PLAN_CHANGED",
+      "requestId": "req-3",
+      "current": {
+        "rosterRevision": 1,
+        "calendarRevision": 1,
+        "planRevision": 2,
+        "counterRevision": 0,
+        "recordsRevision": 0,
+        "displayRevision": 2
+      }
+    }
+  },
+  {
+    "schema": "Applied",
+    "value": {"operationId":"ack-1","bindingId":"binding-1","generation":1,"displayRevision":2,"status":"applied"}
+  },
+  {
+    "schema": "Applied",
+    "value": {
+      "operationId": "ack-2",
+      "bindingId": "binding-1",
+      "generation": 1,
+      "displayRevision": 3,
+      "status": "failed",
+      "errorCode": "RENDER_FAILED"
+    }
+  },
+  {
+    "schema": "Display",
+    "value": {
+      "schemaVersion": 2,
+      "schoolId": "demo-school",
+      "classId": "class-a",
+      "bindingId": "binding-1",
+      "generation": 1,
+      "displayRevision": 0,
+      "timeZone": "Asia/Shanghai",
+      "from": "2026-12-16",
+      "to": "2026-12-30",
+      "validUntil": "2026-12-30T16:00:00Z",
+      "days": [
+        {
+          "date": "2026-12-16",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-17",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-18",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-19",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-20",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-21",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-22",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-23",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-24",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-25",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-26",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-27",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-28",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-29",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        },
+        {
+          "date": "2026-12-30",
+          "state": "unpublished",
+          "groupName": null,
+          "members": [],
+          "plannedName": null,
+          "actualName": null,
+          "serviceConfirmed": false,
+          "service": null
+        }
+      ]
+    }
+  },
+  {
+    "event": "displayChanged",
+    "value": {"type":"display.changed","bindingId":"binding-1","generation":1,"displayRevision":2}
+  },
+  {"event":"subscribe","value":{"type":"subscribe","classIds":["class-a"]}},
+  {"event":"bindingRevoked","value":{"type":"binding.revoked","bindingId":"binding-1","generation":1}},
+  {
+    "schema": "ImportPackage",
+    "value": {
+      "schemaVersion": 1,
+      "students": [{"sourceStudentId":"local-01","number":"01","name":"李明"}],
+      "balances": [{"sourceStudentId":"local-01","count":4}]
+    }
+  },
+  {
+    "schema": "LeaveStatus",
+    "value": {"date":"2026-12-16","studentId":"a-49","state":"unknown","reason":"SOURCE_OFFLINE","leaveRevision":2}
+  },
+  {
+    "schema": "CorrectSkip",
+    "value": {
+      "operationId": "action-1",
+      "type": "skip",
+      "date": "2026-12-15",
+      "studentId": "a-01",
+      "guard": {"rosterRevision":1,"calendarRevision":1,"planRevision":1,"dayRevision":0,"leaveRevision":1},
+      "reason": "已人工核实历史登记"
+    }
+  },
+  {
+    "schema": "DisplayDay",
+    "value": {
+      "date": "2026-12-16",
+      "state": "scheduled",
+      "groupName": "第1组",
+      "members": [],
+      "plannedName": "李明",
+      "actualName": "李明",
+      "serviceConfirmed": false,
+      "service": {"groupName":"第3组","actualName":"虚构学生03"}
+    }
+  },
+  {"schema":"AnnouncementWrite","value":{"operationId":"notice-create-1","action":"create","title":"家长会安排","body":"请在放学前收好课本。","priority":"important","pinned":true,"startDate":"2026-12-16","endDate":"2026-12-16"}},
+  {"schema":"AnnouncementsDisplay","value":{"announcementRevision":1,"items":[{"id":"notice-1","contentRevision":1,"title":"家长会安排","body":"请在放学前收好课本。","priority":"important","pinned":true,"startDate":"2026-12-16","endDate":"2026-12-16","updatedAt":"2026-12-16T02:00:00Z"}]}},
+  {"schema":"AnnouncementConfirm","value":{"operationId":"confirm-1","id":"notice-1","contentRevision":1}}
+]

@@ -1,0 +1,28 @@
+{
+  "steps": [
+    "standalone startup, Classroom Lock and connection detection",
+    "PostgreSQL migration, bootstrap, two classes, invitation, activation and enrollment",
+    "pair approval, explicit class acceptance, DPAPI cache and first receipt",
+    "school template preview, class adoption and calendar sync without timetable",
+    "calendar independent of timetable, two countdown widgets, hidden events, withdrawal and reorder",
+    "published timetable applied to existing Schedule widgets, local data and other class preserved",
+    "teacher publish, WS retrieval and device receipts (1 samples, p50 2007 ms, p95 2007 ms)",
+    "same-epoch duty confirmation and reconciliation after a lost response",
+    "leading-zero identity, unknown leave challenge and durable server facts",
+    "Edge timetable and countdown edits, publication, real host application and receipt",
+    "Edge Studio login, WS subscription, matching classroom group, confirmed service and device applied",
+    "only designated source syncs today's minimal leave set, lock invalidates leave verification",
+    "calendar staging preserves cancellation and Saturday makeup for even Monday",
+    "local preview, changed-source rejection, whitelist staging, re-verification and Studio commit",
+    "read-only offline mode and restart restore the last applied class data",
+    "verified calendar-only import into empty calendar, original class unchanged",
+    "reconnect reconciliation, revocation, re-pair to another class and local exit"
+  ],
+  "samples": [
+    2007
+  ],
+  "timetableSamples": [],
+  "scheduleCount": 2,
+  "milliseconds": 33077,
+  "environment": "Windows host / loopback NestJS + PostgreSQL, fictional data"
+}

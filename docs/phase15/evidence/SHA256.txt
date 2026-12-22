@@ -1,0 +1,4 @@
+7e4ac85c56bd80ab28bba3a98ee2f73b94955e612c610aa357b6feaa96c13ae7  ClassWidget-0.7.0/ClassWidget.exe
+1d89e9fd5d882cfd40925ebe9d4c93be74ff684ac9da2f863917d3232c7b0b05  ClassWidget-0.7.0-portable.zip
+6a0843a8b800aae711f62319dcddd1aa4e3c8b6699c83003e3a90aa43e42580d  ClassWidget-0.7.0-Setup.exe
+2079071a19d181c0f673494c799af65948d66e3e3fd647faa3f80ee15bfb5a8c  ClassWidget-0.7.0/packs/teaching-0.7.0.vitrine

@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { dayNumber, parseDay } from "../schedule/src/dates.ts";
-import { defaults, sampleData } from "../schedule/src/defaults.ts";
-import { newAnchor, weekState } from "../schedule/src/weeks.ts";
-import { parseData } from "../schedule/src/parse.ts";
-import { resolveDay } from "../schedule/src/rules.ts";
-import { lessonStatus } from "../schedule/src/status.ts";
+import { dayNumber, parseDay } from "../src/schedule/dates.ts";
+import { defaults, sampleData } from "../src/schedule/defaults.ts";
+import { newAnchor, weekState } from "../src/schedule/weeks.ts";
+import { parseData } from "../src/schedule/parse.ts";
+import { resolveDay } from "../src/schedule/rules.ts";
+import { lessonStatus } from "../src/schedule/status.ts";
 const d = (day: number, hour = 8, minute = 0) => new Date(2026, 11, day, hour, minute);
 const settings = { ...defaults, firstWeekStart: "2026-08-31", lastWeekEnd: "2027-01-24" };
 const anchor = newAnchor(d(7), 15);
@@ -82,7 +82,7 @@ test("配置解析拒绝重复节次、重叠时间、重复日期与非法临�
   assert.match(parseData(JSON.stringify(data)).error, /重复/);
 });
 test("本地日期与周一计算在夏令时切换时不漂移", () => {
-  const module = new URL("../schedule/src/weeks.ts", import.meta.url).href;
+  const module = new URL("../src/schedule/weeks.ts", import.meta.url).href;
   const result = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", `import assert from 'node:assert/strict';import {weekState,newAnchor} from ${JSON.stringify(module)};const a=new Date(2026,2,2);const s={currentWeek:1,firstWeekStart:'2026-03-02',lastWeek:21,lastWeekEnd:''};assert.equal(weekState(new Date(2026,2,8,23,59),s,newAnchor(a,1)).week,1);assert.equal(weekState(new Date(2026,2,9),s,newAnchor(a,1)).week,2);`], { env: { ...process.env, TZ: "America/New_York" }, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 });

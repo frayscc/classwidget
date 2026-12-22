@@ -1,28 +1,42 @@
 # ClassWidget
 
+当前为 [Phase 18 课堂显示和现场操作](docs/phase18/README.md)。教学内容在 Studio 维护，电脑负责配对、布局、展示和联网登记。先看[项目入口](docs/PROJECT.md)、[验证状态](docs/STATUS.md)和[本地复现](docs/DEVELOPMENT.md)。以下 0.6.0 及更早章节保留桌面版本历史。
+
 ClassWidget — A Desktop Widget Platform for Teachers。
 
-Phase 07 在原生管理窗口新增「教学管理 → 课程表」。管理员解锁后可以在一张表上编辑周一到周五的课程、共用作息、单格单双周、教学周与日期调休，预览 JSON 并确认保存。日期输入统一使用中文日历，调休按日期列出。在「版本管理」可重命名课表、保存和载入命名版本。见[使用与验收](docs/phase07/acceptance.md)。当前分支 `feature/schedule-manager`，基于 `desktop-management-phase06-stable`。
+## 0.6.0 值日管理
+
+EXE 内嵌教学组件包（`0.6.0`）。解锁后会检查已安装版本并补装或升级。已有考勤、值日等卡片可继续使用。正常桌面可点击考勤或值日卡片，或在已解锁托盘菜单选择「登记请假」「登记迟到」「登记逃值日」直接打开卡内数字键盘。
+
+当前分支 `feature/duty-management-ux` 基于 0.5.5（6af62b6）。一个教学包 `dev.classwidget.teaching` 包含校历、倒计时、课程表、值日、考勤和班级公告。新配置首次解锁后展示前三项，其他组件可在「添加小组件」中添加。
+
+在「教学管理」中「学期设置」位于「课程表」之前，统一设置首周周一和末周；管理窗口按屏幕工作区自动居中限高以适配 150% / 200% 系统缩放（最小 720×460）。课程表保留单双周、日期调休和命名版本。在「常规与安全 → 班级学生名单」粘贴学生名单。值日支持单双周、多选成员弹窗、灵活组长次数及 iOS 次数角标、JSON 导入导出与 AI 提示词、纯色组长芯片、逃值日记录与「逃值日榜」。考勤支持请假/迟到登记、历史记录查询修正以及「请假榜」「迟到榜」。1920×1080 显示器的默认桌面网格按物理工作区排布，管理窗口保持系统缩放。详见[0.5.4 使用说明和验证记录](docs/phase08/054/README.md)及[Phase 08 验收记录](docs/phase08/acceptance.md)。
+
+值日管理包含今日值日、分组排班、履职与违纪、排班方式。分组看板支持点选交换、拖动、移动与组内排序。排班编辑统一保存，今日履职、代班、临时指定和纪律操作单独提交。见 [0.6.0 交付记录](docs/phase09/060-duty-management.md) 与 [0.5.5 数据兼容记录](docs/phase09/055-duty-reliability.md)。
+
+升级前请正常退出旧程序并备份整个数据目录。首次解锁时自动备份旧布局等数据到 `backups/pre-datacore-时间戳/`，迁移旧包引用、课表及版本到新结构。统一数据文件为 `teaching-data.json`。回退时请退出程序，使用升级前的完整目录和对应旧程序。
 
 ```powershell
 npm ci
 npm run check
-npm test
 npm run build
 npm run pack
+npm test
 ./scripts/build-desktop.ps1
 ./scripts/package-desktop.ps1 -SkipBuild
-./scripts/test-desktop-lock.ps1 -Idle
+./scripts/test-desktop-package.ps1
+# 仅在没有桌面宿主运行时执行
+./scripts/test-desktop-lock.ps1 -NoEdit
 ```
 
-Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget-0.4.2/ClassWidget.exe)；安装包：[ClassWidget 0.4.2 Setup](desktop/dist/ClassWidget-0.4.2-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.4.2-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
+Windows 程序：[ClassWidget.exe](desktop/dist/ClassWidget-0.6.0/ClassWidget.exe)；安装包：[ClassWidget 0.6.0 Setup](desktop/dist/ClassWidget-0.6.0-Setup.exe)；便携包位于 `desktop/dist/ClassWidget-0.6.0-portable.zip`。产物不提交 Git。先正常退出原版 Vitrine/旧 ClassWidget 再启动，首次全新配置才设置密码；已有配置继续验证原密码。
 
 默认数据目录仍为 `%APPDATA%/ClassWidgetDesktop`，保留密码、课表、布局、已安装包及实例存储。以前指定其他目录的测试版须用 `start-classwidget.ps1 -DataDirectory '原目录'` 启动；不复制或重置凭证。管理主题不更改教学组件的主题。
 
 见 [管理端规范](desktop/DESIGN.md)、[审计](docs/phase06/audit.md)、[设计](docs/phase06/design.md)、[架构](docs/phase06/architecture.md)、[数据与回滚](docs/phase06/migration.md)、[测试与限制](docs/phase06/acceptance.md)、[跨设备构建](docs/phase06/build.md)。商店保留 Vitrine 社区来源和原作者，完整 MIT 许可证随程序提供。ClassWidget is based on Vitrine。
 
 <details>
-<summary>Phase 05 历史交付与构建记录</summary>
+<summary>Phase 01–05 历史交付与构建记录（旧命令仅供追溯）</summary>
 
 Phase 05：Desktop 已接入 Classroom Lock，提供 Rust 统一权限、首次密码设置、解锁/改密、启动默认锁定及 5 分钟管理空闲自动锁定。源码在 `desktop/`，固定 Vitrine 2.0.4 基线；来源、边界与测试证据见 [架构](docs/phase05/architecture.md)、[权限审计](docs/phase05/security.md)和[验收记录](docs/phase05/acceptance.md)。纯组件稳定归档为 `widgets-v0.2-stable`，Desktop 开发使用 `feature/classroom-lock`，不自动合并 main。
 

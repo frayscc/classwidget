@@ -1,0 +1,24 @@
+services:
+  classwidget:
+    image: frayscc/classwidget:pilot-18.1
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    environment:
+      CW_ORIGIN: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      CW_SCHOOL_ID: ${SCHOOL_ID:?Set SCHOOL_ID in .env}
+      CW_SCHOOL_NAME: ${SCHOOL_NAME:?Set SCHOOL_NAME in .env}
+      CW_SETUP_TOKEN: ${CW_SETUP_TOKEN:-}
+      CW_PROXY: ${NPM_CONTAINER:-npm}
+    volumes:
+      - ./data:/app/data
+    networks:
+      npm:
+        aliases: [cw-pilot-studio]
+
+networks:
+  npm:
+    external: true
+    name: ${NPM_NETWORK:-npm}

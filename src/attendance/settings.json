@@ -1,0 +1,77 @@
+[
+  {
+    "title": "显示设置",
+    "settings": {
+      "registerMode": {
+        "type": "string",
+        "label": "展示模式",
+        "description": "支持考勤总览、请假/迟到登记（解锁后点击卡片打开数字键盘）以及请假榜、迟到榜。",
+        "default": "summary",
+        "options": [
+          { "value": "summary", "label": "考勤总览" },
+          { "value": "leave", "label": "请假登记" },
+          { "value": "late", "label": "迟到登记" },
+          { "value": "leave_rank", "label": "请假榜" },
+          { "value": "late_rank", "label": "迟到榜" }
+        ]
+      },
+      "showProgress": {
+        "type": "boolean",
+        "label": "显示进度环",
+        "default": true,
+        "description": "小尺寸优先显示人数，自动省略圆环。"
+      },
+      "showStatusText": {
+        "type": "boolean",
+        "label": "显示考勤状态",
+        "default": true
+      },
+      "showNames": {
+        "type": "boolean",
+        "label": "显示异常名单",
+        "default": true,
+        "description": "平台考勤按上下午展示请假和迟到。关闭后隐藏异常姓名及平台榜单姓名。"
+      }
+    }
+  },
+  {
+    "title": "视觉设置",
+    "settings": {
+      "theme": {
+        "type": "string",
+        "label": "主题",
+        "default": "auto",
+        "options": [
+          { "value": "auto", "label": "自动 · 跟随 Windows" },
+          { "value": "light", "label": "浅色" },
+          { "value": "dark", "label": "深色" }
+        ]
+      },
+      "material": {
+        "type": "string",
+        "label": "背景材质",
+        "default": "neutral",
+        "options": [
+          { "value": "neutral", "label": "Apple Neutral · 中性" },
+          { "value": "tinted", "label": "Tinted · 淡彩" },
+          { "value": "colorful", "label": "Apple Colorful · 彩色" }
+        ]
+      },
+      "color": {
+        "type": "string",
+        "label": "强调色",
+        "default": "green",
+        "options": [
+          { "value": "red", "label": "红色" },
+          { "value": "blue", "label": "蓝色" },
+          { "value": "orange", "label": "橙色" },
+          { "value": "indigo", "label": "靛蓝" },
+          { "value": "purple", "label": "紫色" },
+          { "value": "teal", "label": "青色" },
+          { "value": "green", "label": "绿色" },
+          { "value": "pink", "label": "粉色" }
+        ]
+      }
+    }
+  }
+]

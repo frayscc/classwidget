@@ -5,6 +5,8 @@
 //! metrics collector, the icon-geometry poller and network requests, which
 //! report back through a channel and wake the loop with `WM_APP_WAKE`.
 
+pub(crate) mod thumbnails;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -94,6 +96,7 @@ const WTS_SESSION_UNLOCK: u32 = 0x8;
 #[derive(Debug)]
 pub enum HostMsg {
     Pointer(PointerEvent),
+    AttendanceKey(crate::roll_call::Key),
     Tray(u32, POINT),
     Timer(usize),
     TaskbarCreated,
@@ -167,6 +170,15 @@ struct Live {
     anim: Option<RectAnim>,
     /// The window was just created: fade and scale in after the first frame.
     appear: bool,
+    /// Last serialized settings sent to QuickJS (used to skip redundant dispatches).
+    last_settings: String,
+    campus_badge: Option<String>,
+    placeholder: Option<&'static str>,
+    campus_active: bool,
+    timetable: Option<crate::campus::TimetableView>,
+    dates: Option<crate::campus::DateView>,
+    announcements: Option<crate::campus::AnnouncementView>,
+    attendance: Option<crate::campus::attendance::AttendanceView>,
 }
 
 struct RectAnim {
@@ -229,6 +241,7 @@ pub struct Runtime {
     routing: Arc<RwLock<RoutingState>>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
+    banner: crate::campus::banner::Banner,
     locked: bool,
     display_off: bool,
     fullscreen: bool,
@@ -256,6 +269,9 @@ pub struct Runtime {
     /// Widget count at the last backdrop sweep.
     swept_count: usize,
     admin_epoch: Option<u64>,
+    roll_call: Option<crate::roll_call::Entry>,
+    guide_on_unlock: bool,
+    empty: crate::data_core::TeachingData,
 }
 
 fn storage_path(instance: &str) -> PathBuf {
@@ -314,6 +330,7 @@ impl Runtime {
             routing,
             tx,
             rx,
+            banner: Default::default(),
             locked: false,
             display_off: false,
             fullscreen: false,
@@ -333,6 +350,10 @@ impl Runtime {
             wallpaper_timer: false,
             swept_count: 0,
             admin_epoch: None,
+            roll_call: None,
+            guide_on_unlock: crate::security::needs_setup()
+                && !std::env::args().any(|a| a == "--background"),
+            empty: crate::data_core::TeachingData::default(),
         })
     }
 
@@ -349,8 +370,23 @@ impl Runtime {
 
     /// Installs packs shipped next to the executable (`packs\*.vitrine`) once per file.
     fn install_bundled(&self) {
-        if !crate::security::is_unlocked() {
+        let Some(epoch) = crate::security::epoch() else {
             return;
+        };
+        if let Err(error) = ensure_official_suite(epoch) {
+            log::error!("teaching upgrade: {error}");
+            let msg: Vec<u16> =
+                format!("教学组件升级失败，考勤登记可能不可用。请退出旧版后重试。\n{error}\0")
+                    .encode_utf16()
+                    .collect();
+            unsafe {
+                let _ = MessageBoxW(
+                    None,
+                    PCWSTR(msg.as_ptr()),
+                    w!("ClassWidget"),
+                    MB_OK | MB_ICONWARNING,
+                );
+            }
         }
         let Some(dir) = std::env::current_exe()
             .ok()
@@ -370,6 +406,12 @@ impl Runtime {
         for e in entries.flatten() {
             let path = e.path();
             if path.extension().is_none_or(|x| x != "vitrine") {
+                continue;
+            }
+            // Never let an older loose archive replace the built-in suite.
+            if package::read_archive_manifest(&path)
+                .is_ok_and(|m| m.id == crate::data_core::TEACHING_PACKAGE)
+            {
                 continue;
             }
             let name = e.file_name().to_string_lossy().into_owned();
@@ -407,6 +449,10 @@ impl Runtime {
         self.packages.iter().find(|p| p.manifest.id == id)
     }
 
+    fn resolve_package(&self, pkg: &str, widget: &str) -> Option<&InstalledPackage> {
+        resolve_package_in(&self.packages, pkg, widget)
+    }
+
     fn geometry(&self, monitor: &str) -> Option<Geometry> {
         monitors::resolve(&self.monitors, monitor)
             .map(|m| Geometry::for_monitor(&self.layout.grid, m))
@@ -422,35 +468,9 @@ impl Runtime {
         if !crate::security::is_unlocked() {
             return;
         }
-        let classroom = [
-            (
-                "dev.classwidget.school-calendar",
-                "school-calendar",
-                0,
-                4,
-                2,
-            ),
-            ("dev.classwidget.countdown", "countdown", 4, 4, 2),
-            ("dev.classwidget.schedule", "schedule", 8, 6, 14),
-        ];
-        for (package, widget, x, w, h) in classroom {
-            if self
-                .package(package)
-                .is_some_and(|p| p.widget(widget).is_some())
-            {
-                self.layout.instances.push(Instance {
-                    id: vitrine_widgets::layout::new_instance_id(),
-                    package: package.into(),
-                    widget: widget.into(),
-                    monitor: "primary".into(),
-                    x,
-                    y: 0,
-                    w,
-                    h,
-                    settings: Map::new(),
-                });
-            }
-        }
+        self.layout
+            .instances
+            .extend(seed_classroom_instances(&self.packages));
         if !self.layout.instances.is_empty() {
             return;
         }
@@ -506,6 +526,7 @@ impl Runtime {
 
     /// Re-reads packages and layout from disk and reconciles running widgets.
     fn reload(&mut self) {
+        self.end_registration();
         self.config = Config::load(&paths::config_path()).unwrap_or_default();
         let before = crate::i18n::language();
         crate::i18n::init(self.config.language.as_deref());
@@ -539,6 +560,7 @@ impl Runtime {
             self.save_layout();
         }
         self.place_dev_widgets();
+        self.calendar_day = crate::schedule_manager::today();
 
         let wanted: Vec<Instance> = self.layout.instances.clone();
         // Drop widgets that disappeared, whose package changed, or failed to load.
@@ -550,8 +572,10 @@ impl Runtime {
                     && e.package == live.entry.package
                     && e.widget == live.entry.widget
             }) && self
-                .package(&live.entry.package)
-                .is_some_and(|p| p.manifest.version == live.version);
+                .resolve_package(&live.entry.package, &live.entry.widget)
+                .is_some_and(|p| {
+                    p.manifest.version == live.version && p.manifest.id == live.inst.package_id
+                });
             if keep {
                 i += 1;
             } else {
@@ -561,53 +585,84 @@ impl Runtime {
         }
         for entry in wanted {
             if let Some(live) = self.widgets.iter_mut().find(|l| l.entry.id == entry.id) {
-                if live.entry.settings != entry.settings {
-                    let settings = Self::settings_for(
-                        self.packages
-                            .iter()
-                            .find(|p| p.manifest.id == entry.package),
-                        &entry,
-                    );
+                let pkg = resolve_package_in(&self.packages, &entry.package, &entry.widget);
+                let settings = initial_settings(pkg, &entry, &self.empty, &self.calendar_day);
+                if settings != live.last_settings {
                     live.inst.set_settings(&settings);
+                    live.last_settings = settings;
                 }
+                // On reload, also apply changed appearance settings to the
+                // published timetable before the next paint.
+                if live.dates.is_some()
+                    || live.timetable.is_some()
+                    || live.announcements.is_some()
+                    || live.attendance.is_some()
+                {
+                    live.campus_badge = None;
+                    live.force_paint = true;
+                }
+                live.timetable = None;
+                live.dates = None;
+                live.announcements = None;
+                live.attendance = None;
                 live.entry = entry;
             } else {
                 self.spawn(entry);
             }
         }
-        self.sync_calendar();
         self.relayout();
         self.update_plan();
     }
 
-    fn sync_calendar(&mut self) {
-        self.calendar_day = crate::schedule_manager::today();
-        let week = crate::schedule_manager::calendar_week(
-            &paths::data_dir(),
-            &self.layout,
-            &self.calendar_day,
-        );
-        for live in &mut self.widgets {
-            if live.entry.package != "dev.classwidget.school-calendar"
-                || live.entry.widget != "school-calendar"
-            {
-                continue;
-            }
-            let mut effective = live.entry.clone();
-            if let Some((current, total)) = week {
-                effective
-                    .settings
-                    .insert("currentWeek".into(), Value::from(current));
-                effective
-                    .settings
-                    .insert("totalWeeks".into(), Value::from(total));
-            }
-            let pkg = self
-                .packages
-                .iter()
-                .find(|p| p.manifest.id == effective.package);
-            live.inst.set_settings(&Self::settings_for(pkg, &effective));
+    fn migrate_teaching_suite_if_needed(&mut self) -> bool {
+        if !crate::security::is_unlocked() {
+            return false;
         }
+        let teaching_pkg_ready = self
+            .package(crate::data_core::TEACHING_PACKAGE)
+            .is_some_and(package_has_core_teaching_widgets);
+        let has_legacy_instances = self.layout.instances.iter().any(|inst| {
+            crate::data_core::legacy_target_package(&inst.package, &inst.widget).is_some()
+        });
+        let gallery_path = paths::gallery_path();
+        let has_legacy_gallery = gallery_path.is_file()
+            && has_legacy_gallery_entries(&vitrine_widgets::gallery::Prefs::load(&gallery_path));
+        let legacy_pkgs = [
+            crate::data_core::LEGACY_CALENDAR_PACKAGE,
+            crate::data_core::LEGACY_COUNTDOWN_PACKAGE,
+            crate::data_core::LEGACY_SCHEDULE_PACKAGE,
+        ];
+        let has_legacy_packages = legacy_pkgs
+            .iter()
+            .any(|id| self.package(id).is_some() || paths::packages_dir().join(id).exists());
+
+        let need_data_migration = !paths::teaching_data_path().exists();
+        let need_pkg_migration = teaching_pkg_ready
+            && (has_legacy_instances || has_legacy_gallery || has_legacy_packages);
+        if !need_data_migration && !need_pkg_migration {
+            return false;
+        }
+
+        if let Err(e) = crate::security::local_mutate(crate::security::Op::MigrateTeachingSuite) {
+            log::warn!("teaching suite migration failed: {e}");
+            return false;
+        }
+
+        let installed_teaching_ready =
+            package::open_dir(&paths::packages_dir().join(crate::data_core::TEACHING_PACKAGE))
+                .is_ok_and(|p| package_has_core_teaching_widgets(&p));
+        if installed_teaching_ready {
+            for legacy_pkg in legacy_pkgs {
+                if paths::packages_dir().join(legacy_pkg).exists()
+                    && let Err(e) = crate::security::local_mutate(crate::security::Op::Uninstall(
+                        legacy_pkg.to_string(),
+                    ))
+                {
+                    log::warn!("retiring legacy package {legacy_pkg}: {e}");
+                }
+            }
+        }
+        true
     }
 
     /// Dev mode: every widget of the dev package gets an instance if it has none.
@@ -683,31 +738,23 @@ impl Runtime {
         self.reload();
     }
 
-    fn settings_for(pkg: Option<&InstalledPackage>, entry: &Instance) -> String {
-        let mut settings = pkg
-            .and_then(|p| {
-                p.widget(&entry.widget)
-                    .and_then(|w| p.read_settings_schema(w).ok().flatten())
-            })
-            .map(|s| s.defaults())
-            .unwrap_or_default();
-        settings.extend(entry.settings.clone());
-        Value::Object(settings).to_string()
-    }
-
     fn spawn(&mut self, entry: Instance) {
-        let Some(pkg) = self.package(&entry.package) else {
+        let Some(pkg) = self.resolve_package(&entry.package, &entry.widget) else {
             log::warn!("widget {} uses missing package {}", entry.id, entry.package);
             return;
         };
         let Some(g) = self.geometry(&entry.monitor) else {
             return;
         };
-        let storage: Map<String, Value> = std::fs::read_to_string(storage_path(&entry.id))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        let settings = Self::settings_for(Some(pkg), &entry);
+        let storage: Map<String, Value> = if is_teaching_widget(&entry.package, &entry.widget) {
+            Map::new()
+        } else {
+            std::fs::read_to_string(storage_path(&entry.id))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default()
+        };
+        let settings = initial_settings(Some(pkg), &entry, &self.empty, &self.calendar_day);
         let size = g.dips(entry.w, entry.h);
         let version = pkg.manifest.version.clone();
         match WidgetInstance::new(
@@ -737,6 +784,14 @@ impl Runtime {
                     version,
                     anim: None,
                     appear: true,
+                    last_settings: settings,
+                    campus_badge: None,
+                    placeholder: None,
+                    campus_active: false,
+                    timetable: None,
+                    dates: None,
+                    announcements: None,
+                    attendance: None,
                 });
             }
             Err(e) => log::error!("widget {}: {e}", entry.id),
@@ -814,6 +869,7 @@ impl Runtime {
                 })
                 .map(|l| Target {
                     key: l.key,
+                    window: l.window.as_ref().map_or(0, |(h, _)| h.0 as isize),
                     rect: l.screen,
                 })
                 .collect();
@@ -853,6 +909,7 @@ impl Runtime {
     }
 
     fn detach(&mut self) {
+        self.end_registration();
         for live in &mut self.widgets {
             Self::destroy_window(live);
             live.hover = None;
@@ -867,12 +924,28 @@ impl Runtime {
     /// Handles queued work, runs scripts and paints. Returns how long the loop may sleep.
     fn tick(&mut self) -> u32 {
         let epoch = crate::security::epoch();
+        if self.roll_call.as_ref().is_some_and(|r| {
+            Some(r.epoch) != epoch || self.edit.is_some() || self.locked || !r.valid_context()
+        }) {
+            self.end_registration();
+        }
         if epoch != self.admin_epoch {
+            if let Ok(campus) = crate::campus::service() {
+                campus.invalidate_management(epoch);
+            }
             self.cancel_admin_edit();
             self.admin_epoch = epoch;
             if epoch.is_some() {
                 self.install_bundled();
                 self.reload();
+                if self.migrate_teaching_suite_if_needed() {
+                    self.reload();
+                }
+                if std::mem::take(&mut self.guide_on_unlock)
+                    && !crate::campus::banner::isolated_windows()
+                {
+                    crate::open_panel_page("campus");
+                }
             }
         }
         if !crate::security::is_unlocked() {
@@ -935,6 +1008,27 @@ impl Runtime {
             }
         }
 
+        let campus = crate::campus::service().ok();
+        let thumbnail_request = thumbnails::take();
+        let presentation = campus.map(|c| c.presentation()).unwrap_or_default();
+        if self.roll_call.as_ref().is_some_and(|e| {
+            e.kind == crate::roll_call::EntryKind::DutySkip && !crate::campus::card_available()
+        }) {
+            self.end_registration();
+        }
+        if self
+            .roll_call
+            .as_mut()
+            .is_some_and(crate::roll_call::Entry::poll)
+        {
+            self.draw_registration();
+        }
+        let mut projection_rendered = true;
+        let mut timetable_instances = 0;
+        let mut calendar_instances = 0;
+        let mut countdown_instances = 0;
+        let mut announcement_instances = 0;
+        let mut attendance_instances = 0;
         let paused = self.paused();
         let mut timeout = 250;
         let host_id = self.host.0 as isize;
@@ -975,6 +1069,172 @@ impl Runtime {
         }
         for i in 0..self.widgets.len() {
             let live = &mut self.widgets[i];
+            let duty = crate::data_core::is_duty(&live.entry.package, &live.entry.widget);
+            let schedule = crate::schedule_manager::matches(&live.entry);
+            let calendar =
+                crate::data_core::is_school_calendar(&live.entry.package, &live.entry.widget);
+            let countdown = crate::data_core::is_countdown(&live.entry.package, &live.entry.widget);
+            let dates = if calendar {
+                presentation.calendar.as_ref()
+            } else if countdown {
+                presentation.countdowns.as_ref()
+            } else {
+                None
+            };
+            // A Phase 11 server only supplies teaching weeks via timetable.
+            let timetable = presentation
+                .timetable
+                .as_ref()
+                .filter(|_| schedule || (calendar && dates.is_none()));
+            let attendance = presentation.attendance.as_ref().filter(|_| {
+                crate::data_core::is_attendance(&live.entry.package, &live.entry.widget)
+            });
+            let attendance_supported = attendance.is_none()
+                || vitrine_widgets::manifest::compare_versions(&live.version, "0.6.1")
+                    != std::cmp::Ordering::Less;
+            projection_rendered &= attendance_supported;
+            let announcements = presentation
+                .announcements
+                .as_ref()
+                .filter(|_| {
+                    crate::data_core::is_announcement(&live.entry.package, &live.entry.widget)
+                })
+                .cloned();
+            let mut placeholder = waiting_message(&live.entry, &presentation, attendance_supported);
+            if live.timetable.as_ref() != timetable
+                || live.dates.as_ref() != dates
+                || live.announcements != announcements
+                || live.attendance.as_ref() != attendance
+            {
+                let pkg =
+                    resolve_package_in(&self.packages, &live.entry.package, &live.entry.widget);
+                let (settings, badge) = if let Some(view) = attendance {
+                    let mut settings = crate::data_core::widget_settings(
+                        pkg,
+                        &live.entry,
+                        &self.empty,
+                        &self.calendar_day,
+                    );
+                    let mut payload = view.payload();
+                    if !attendance_supported {
+                        payload = serde_json::json!({"configured":false});
+                    }
+                    settings.insert("_teaching".into(), payload);
+                    (
+                        Value::Object(settings).to_string(),
+                        (!attendance_supported).then(|| "解锁以升级考勤".into()),
+                    )
+                } else if let Some(view) = &announcements {
+                    view.settings(pkg, &live.entry)
+                } else if let Some(view) = dates {
+                    view.settings(pkg, &live.entry)
+                } else {
+                    let projection = timetable
+                        .map(|view| view.projection(&self.empty, &live.entry.id, schedule));
+                    let values = if let Some(teaching) = projection {
+                        crate::data_core::effective_widget_settings(
+                            pkg,
+                            &live.entry,
+                            &teaching,
+                            &self.calendar_day,
+                        )
+                    } else {
+                        initial_settings(pkg, &live.entry, &self.empty, &self.calendar_day)
+                    };
+                    (
+                        values,
+                        timetable.filter(|_| schedule).and_then(|view| view.badge()),
+                    )
+                };
+                let updated = settings == live.last_settings
+                    || if let Some(input) = self.roll_call.as_ref().filter(|e| e.key == live.key) {
+                        live.inst.apply_settings(&input.settings(&settings))
+                    } else {
+                        live.inst.apply_settings(&settings)
+                    };
+                if updated {
+                    live.last_settings = settings;
+                    live.attendance = attendance.cloned();
+                    live.timetable = timetable.cloned();
+                    live.dates = dates.cloned();
+                    live.announcements = announcements;
+                    live.campus_badge = badge;
+                    live.force_paint = true;
+                } else {
+                    projection_rendered = false;
+                    placeholder = Some("更新失败，请重试");
+                }
+            }
+            if live.dates.is_some() && live.inst.failed.is_none() {
+                calendar_instances += usize::from(calendar);
+                countdown_instances += usize::from(countdown);
+            }
+            if live.attendance.is_some() && live.inst.failed.is_none() && attendance_supported {
+                attendance_instances += 1;
+            }
+            if live.announcements.is_some() && live.inst.failed.is_none() {
+                announcement_instances += 1;
+            }
+            if (live.timetable.is_some()
+                || live.dates.is_some()
+                || live.announcements.is_some()
+                || live.attendance.is_some())
+                && presentation.candidate.is_some()
+            {
+                projection_rendered &= live.inst.failed.is_none();
+            }
+            if schedule && live.timetable.is_some() && live.inst.failed.is_none() {
+                timetable_instances += 1;
+            }
+            if duty && (presentation.replace || live.campus_active) {
+                live.campus_active = presentation.replace;
+                let pkg =
+                    resolve_package_in(&self.packages, &live.entry.package, &live.entry.widget);
+                let base = crate::data_core::effective_widget_settings(
+                    pkg,
+                    &live.entry,
+                    &self.empty,
+                    &self.calendar_day,
+                );
+                let registering = self.roll_call.as_ref().is_some_and(|e| e.key == live.key);
+                let mut badge = None;
+                let settings = if presentation.replace {
+                    let mut v: Value =
+                        serde_json::from_str(&base).unwrap_or_else(|_| serde_json::json!({}));
+                    v["_teaching"] = presentation.payload.clone();
+                    if !registering {
+                        badge = presentation.badge.clone();
+                    }
+                    v.to_string()
+                } else {
+                    base
+                };
+                if settings != live.last_settings {
+                    let applied = if let Some(entry) =
+                        self.roll_call.as_ref().filter(|e| e.key == live.key)
+                    {
+                        live.inst.apply_settings(&entry.settings(&settings))
+                    } else {
+                        live.inst.apply_settings(&settings)
+                    };
+                    projection_rendered &= applied;
+                    if applied {
+                        live.last_settings = settings;
+                    } else {
+                        placeholder = Some("更新失败，请重试");
+                    }
+                    live.force_paint = true;
+                }
+                if live.campus_badge != badge || presentation.candidate.is_some() {
+                    live.campus_badge = badge;
+                    live.force_paint = true;
+                    projection_rendered &= live.inst.failed.is_none();
+                }
+            }
+            if live.placeholder != placeholder {
+                live.placeholder = placeholder;
+                live.force_paint = true;
+            }
             if !paused {
                 live.inst.fire_timers();
             }
@@ -1000,6 +1260,10 @@ impl Runtime {
                         });
                     }
                     Effect::StorageSet { key, value } => {
+                        // A Studio term must never overwrite a local schedule anchor.
+                        if is_teaching_widget(&live.entry.package, &live.entry.widget) {
+                            continue;
+                        }
                         match value {
                             Some(v) => live.storage.insert(key, Value::String(v)),
                             None => live.storage.remove(&key),
@@ -1050,13 +1314,18 @@ impl Runtime {
             }
             let now = live.inst.now();
             if let Some((_, visual)) = &mut live.window
-                && (live.force_paint || live.inst.renderer.needs_paint(now))
+                && (live.force_paint
+                    || (placeholder.is_none() && live.inst.renderer.needs_paint(now)))
             {
                 let (pw, ph) = rect_size(&live.screen);
                 let scale = live.scale;
                 let gpu = &self.gpu;
                 // Glass: prepare the blurred wallpaper of the monitor under the widget.
-                let filters = live.inst.renderer.prepare(now).to_vec();
+                let filters = if placeholder.is_none() {
+                    live.inst.renderer.prepare(now).to_vec()
+                } else {
+                    vec![]
+                };
                 let glass = if filters.is_empty() {
                     None
                 } else {
@@ -1077,7 +1346,19 @@ impl Runtime {
                 };
                 let backdrops = &self.backdrops;
                 let renderer = &mut live.inst.renderer;
+                let badge = live.campus_badge.as_deref();
                 let result = visual.draw(gpu, &self.dc, pw, ph, |dc, origin| {
+                    if let Some(text) = placeholder {
+                        return crate::campus::badge::draw(
+                            gpu,
+                            dc,
+                            origin,
+                            (pw, ph),
+                            scale,
+                            text,
+                            true,
+                        );
+                    }
                     let view = glass.as_ref().map(|(monitor, (ox, oy))| {
                         backdrops.view(monitor, Transform2D::translate(-ox, -oy).then(origin))
                     });
@@ -1087,8 +1368,18 @@ impl Runtime {
                         Transform2D::scale(scale, scale).then(origin),
                         now,
                         view.as_ref(),
-                    )
+                    )?;
+                    if let Some(text) = badge {
+                        crate::campus::badge::draw(gpu, dc, origin, (pw, ph), scale, text, false)?;
+                    }
+                    Ok(())
                 });
+                projection_rendered &= !(duty
+                    || live.timetable.is_some()
+                    || live.dates.is_some()
+                    || live.announcements.is_some()
+                    || live.attendance.is_some())
+                    || result.is_ok();
                 painted = true;
                 if let Err(e) = result {
                     log::error!("paint {}: {e}", live.entry.id);
@@ -1107,6 +1398,34 @@ impl Runtime {
             if !paused && let Some(ms) = live.inst.script.next_timer_in() {
                 timeout = timeout.min(ms.min(u32::MAX as u64) as u32);
             }
+        }
+        if let Some(campus) = campus {
+            campus.applied_instances(
+                timetable_instances,
+                calendar_instances,
+                countdown_instances,
+                announcement_instances,
+                attendance_instances,
+            );
+            if let Some(display) = presentation.candidate.as_ref() {
+                campus.render_result(display, projection_rendered);
+            }
+            self.banner.tick(
+                campus,
+                &self.gpu,
+                &self.dc,
+                self.hinst,
+                self.monitors
+                    .first()
+                    .filter(|_| !self.locked && !self.display_off),
+            );
+        }
+        if let Some(request) = thumbnail_request
+            && !device_lost
+            && !self.locked
+            && self.edit.is_none()
+        {
+            request.paint(self);
         }
         if plan_changed {
             self.update_plan();
@@ -1141,6 +1460,7 @@ impl Runtime {
         }
         let jobs: Vec<(String, InstalledPackage, String, (i32, i32))> = jobs
             .into_iter()
+            .filter(|j| !is_teaching_widget(&j.package, &j.widget))
             .filter_map(|j| {
                 let pkg = self.packages.iter().find(|p| p.manifest.id == j.package)?;
                 Some((j.key, pkg.clone(), j.widget, j.size))
@@ -1224,6 +1544,7 @@ impl Runtime {
     fn handle(&mut self, msg: HostMsg) {
         match msg {
             HostMsg::Pointer(ev) => self.pointer(ev),
+            HostMsg::AttendanceKey(k) => self.registration_key(k),
             HostMsg::Tray(event, pt) => {
                 if tray_opens_menu(event) {
                     self.tray_menu(pt);
@@ -1254,7 +1575,7 @@ impl Runtime {
             HostMsg::Timer(TIMER_POWER) => {
                 self.check_power();
                 if self.calendar_day != crate::schedule_manager::today() {
-                    self.sync_calendar();
+                    self.calendar_day = crate::schedule_manager::today();
                 }
             }
             HostMsg::Timer(TIMER_DEV) => {
@@ -1292,10 +1613,16 @@ impl Runtime {
                 crate::security::lock();
                 self.locked = l;
                 self.apply_pause();
+                if !l && self.calendar_day != crate::schedule_manager::today() {
+                    self.calendar_day = crate::schedule_manager::today();
+                }
             }
             HostMsg::DisplayOn(on) => {
                 self.display_off = !on;
                 self.apply_pause();
+                if on && self.calendar_day != crate::schedule_manager::today() {
+                    self.calendar_day = crate::schedule_manager::today();
+                }
             }
             HostMsg::Edit(input) => self.edit_input(input),
             HostMsg::WallpaperChanged => self.refresh_wallpapers(true),
@@ -1304,6 +1631,7 @@ impl Runtime {
                 let json = vitrine_script::appearance::appearance_json();
                 for l in &mut self.widgets {
                     l.inst.deliver("appearance", &json);
+                    l.force_paint |= l.placeholder.is_some();
                 }
             }
         }
@@ -1403,6 +1731,7 @@ impl Runtime {
         }
         self.dying.clear();
         self.backdrops.store.clear();
+        self.banner = Default::default();
         self.gpu = gpu;
         self.dc = dc;
         self.relayout();
@@ -1431,6 +1760,121 @@ impl Runtime {
 
     // ── input ─────────────────────────────────────────────────────────
 
+    fn attendance_card(&self, late: bool) -> Option<u32> {
+        let mode = if late { "late" } else { "leave" };
+        self.widgets
+            .iter()
+            .filter(|l| {
+                l.window.is_some()
+                    && l.inst.failed.is_none()
+                    && l.placeholder.is_none()
+                    && crate::data_core::is_attendance(&l.entry.package, &l.entry.widget)
+                    && !is_attendance_rank_mode(&l.entry)
+            })
+            .max_by_key(|l| {
+                l.entry.settings.get("registerMode").and_then(Value::as_str) == Some(mode)
+            })
+            .map(|l| l.key)
+    }
+
+    fn duty_card(&self) -> Option<u32> {
+        self.widgets
+            .iter()
+            .find(|l| {
+                l.window.is_some()
+                    && l.inst.failed.is_none()
+                    && l.placeholder.is_none()
+                    && crate::data_core::is_duty(&l.entry.package, &l.entry.widget)
+                    && is_duty_today_mode(&l.entry)
+            })
+            .map(|l| l.key)
+    }
+
+    fn start_registration(&mut self, key: u32, epoch: u64, kind: crate::roll_call::EntryKind) {
+        if self.edit.is_some() || crate::security::epoch() != Some(epoch) {
+            return;
+        }
+        if !self
+            .widgets
+            .iter()
+            .any(|l| l.key == key && l.placeholder.is_none())
+        {
+            crate::open_panel_page("campus");
+            return;
+        }
+        let day = if kind == crate::roll_call::EntryKind::DutySkip {
+            if !crate::campus::card_available() {
+                crate::open_panel_page("campus");
+                return;
+            }
+            crate::campus::card_date()
+        } else {
+            crate::schedule_manager::today()
+        };
+        let mut entry = crate::roll_call::Entry::new(key, epoch, day, kind);
+        if kind != crate::roll_call::EntryKind::DutySkip {
+            match crate::campus::attendance::input() {
+                Ok(Some((target, period))) => entry.set_target(target, period),
+                Ok(None) | Err(_) => {
+                    crate::open_panel_page("campus");
+                    return;
+                }
+            }
+        }
+        if let Some(previous) = self.roll_call.replace(entry)
+            && let Some(card) = self.widgets.iter_mut().find(|l| l.key == previous.key)
+        {
+            card.inst.set_settings(&card.last_settings);
+            card.force_paint = true;
+        }
+        // Only the existing zero-size tool window receives focused WM_CHAR.
+        // The on-card number pad remains usable if Windows denies focus.
+        unsafe {
+            let _ = ShowWindow(self.host, SW_SHOW);
+            let _ = SetForegroundWindow(self.host);
+            let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.host));
+        }
+        self.draw_registration();
+    }
+
+    fn end_registration(&mut self) {
+        if let Some(a) = self.roll_call.take() {
+            if let Some(l) = self.widgets.iter_mut().find(|l| l.key == a.key) {
+                l.inst.set_settings(&l.last_settings);
+                l.force_paint = true;
+            }
+            unsafe {
+                let _ = ShowWindow(self.host, SW_HIDE);
+            }
+        }
+    }
+
+    fn draw_registration(&mut self) {
+        if let Some(a) = self.roll_call.as_ref()
+            && let Some(l) = self.widgets.iter_mut().find(|l| l.key == a.key)
+        {
+            l.inst.set_settings(&a.settings(&l.last_settings));
+            l.force_paint = true;
+        }
+    }
+
+    fn registration_key(&mut self, k: crate::roll_call::Key) {
+        let Some(a) = self.roll_call.as_mut() else {
+            return;
+        };
+        if k == crate::roll_call::Key::Close
+            || !a.valid_context()
+            || Some(a.epoch) != crate::security::epoch()
+            || self.edit.is_some()
+            || !crate::security::activity()
+        {
+            self.end_registration();
+            return;
+        }
+        a.press(k);
+        self.draw_registration();
+    }
+
     fn pointer(&mut self, ev: PointerEvent) {
         if !crate::security::is_unlocked() {
             return;
@@ -1450,7 +1894,72 @@ impl Runtime {
             return;
         }
         if ev.kind == PointerKind::RightUp {
+            self.end_registration();
             self.widget_menu(i, ev.pt);
+            return;
+        }
+        let live = &self.widgets[i];
+        if crate::data_core::is_attendance(&live.entry.package, &live.entry.widget) {
+            if ev.kind == PointerKind::Up && !is_attendance_rank_mode(&live.entry) {
+                let r = live.screen;
+                let x = (ev.pt.x - r.left) as f32 / (r.right - r.left).max(1) as f32;
+                let y = (ev.pt.y - r.top) as f32 / (r.bottom - r.top).max(1) as f32;
+                let Some(k) = crate::roll_call::attendance_hit(
+                    x,
+                    y,
+                    live.inst.renderer.size().0 < 210.,
+                    live.attendance.is_some()
+                        && self.roll_call.as_ref().is_some_and(|e| e.key == live.key),
+                ) else {
+                    return;
+                };
+                if self.roll_call.as_ref().is_some_and(|a| a.key == live.key) {
+                    self.registration_key(k);
+                } else if let Some(epoch) = crate::security::epoch() {
+                    let mode = live
+                        .entry
+                        .settings
+                        .get("registerMode")
+                        .and_then(Value::as_str);
+                    let kind = if mode == Some("late") || (mode != Some("leave") && x >= 0.5) {
+                        crate::roll_call::EntryKind::AttendanceLate
+                    } else {
+                        crate::roll_call::EntryKind::AttendanceLeave
+                    };
+                    self.start_registration(live.key, epoch, kind);
+                }
+            }
+            return;
+        }
+        if crate::data_core::is_duty(&live.entry.package, &live.entry.widget) {
+            if ev.kind == PointerKind::Up && is_duty_today_mode(&live.entry) {
+                let r = live.screen;
+                let x = (ev.pt.x - r.left) as f32 / (r.right - r.left).max(1) as f32;
+                let y = (ev.pt.y - r.top) as f32 / (r.bottom - r.top).max(1) as f32;
+                if self.roll_call.is_none()
+                    && live.campus_active
+                    && live.placeholder.is_none()
+                    && !EDITING.load(std::sync::atomic::Ordering::Acquire)
+                    && let Some(epoch) = crate::security::epoch()
+                    && let Some(id) = duty_target(
+                        &live.inst,
+                        (ev.pt.x - r.left) as f32 / live.scale,
+                        (ev.pt.y - r.top) as f32 / live.scale,
+                    )
+                {
+                    crate::campus::card_nominate(epoch, id, &live.last_settings);
+                    return;
+                }
+                let Some(k) = crate::roll_call::hit(x, y, live.inst.renderer.size().0 < 210.)
+                else {
+                    return;
+                };
+                if self.roll_call.as_ref().is_some_and(|a| a.key == live.key) {
+                    self.registration_key(k);
+                } else if let Some(epoch) = crate::security::epoch() {
+                    self.start_registration(live.key, epoch, crate::roll_call::EntryKind::DutySkip);
+                }
+            }
             return;
         }
         let live = &mut self.widgets[i];
@@ -1523,6 +2032,21 @@ impl Runtime {
             shellapi::autostart_enabled(),
         );
         if crate::security::is_unlocked() {
+            if self.edit.is_none() && !self.user_paused {
+                let has_duty = self.duty_card().is_some() && crate::campus::card_available();
+                let has_att = self.attendance_card(false).is_some()
+                    && matches!(crate::campus::attendance::input(), Ok(Some(_)));
+                if has_duty || has_att {
+                    items.insert(0, Item::Separator);
+                }
+                if has_duty {
+                    items.insert(0, Item::action(97, "登记逃值日"));
+                }
+                if has_att {
+                    items.insert(0, Item::action(96, "登记迟到"));
+                    items.insert(0, Item::action(95, "登记请假"));
+                }
+            }
             items.insert(0, Item::Separator);
             items.insert(0, Item::action(91, "立即锁定"));
             items.insert(
@@ -1547,6 +2071,41 @@ impl Runtime {
                 Item::action(92, "关于软件"),
             ];
         }
+        // Reopen only. Confirmation is an explicit action in the banner
+        // and can never be dispatched with a management command id.
+        let alerts = crate::campus::service()
+            .map(|c| c.pending_alerts(false))
+            .unwrap_or_default();
+        const ALERT_BASE: u32 = 400;
+        if !alerts.is_empty() {
+            let choices: Vec<_> = alerts
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    Item::action(ALERT_BASE + i as u32, format!("{}. {}", i + 1, a.title))
+                })
+                .collect();
+            let pages = if choices.len() <= 8 {
+                choices
+            } else {
+                choices
+                    .chunks(8)
+                    .enumerate()
+                    .map(|(i, page)| Item::Sub {
+                        label: format!("第 {}–{} 条", i * 8 + 1, i * 8 + page.len()),
+                        items: page.to_vec(),
+                    })
+                    .collect()
+            };
+            items.insert(0, Item::Separator);
+            items.insert(
+                0,
+                Item::Sub {
+                    label: format!("待确认通知（{}）", alerts.len()),
+                    items: pages,
+                },
+            );
+        }
         let anchor = crate::flyout::Anchor::Above(pt);
         let menu_epoch = crate::security::epoch();
         let cmd = crate::flyout::show(&self.gpu, &self.dc, self.hinst, anchor, &items, &menu_decor);
@@ -1554,10 +2113,54 @@ impl Runtime {
         // follow-up notifications, or a click on the icon that closed it) must
         // not reopen it on top of whatever the command opens.
         drop_queued_tray_events();
+        if let Some(alert) = cmd
+            .and_then(|id| id.checked_sub(ALERT_BASE))
+            .and_then(|idx| alerts.get(idx as usize))
+        {
+            self.banner.open(alert.clone());
+            return;
+        }
         if let Some(cmd) = cmd
             && (matches!(cmd, 90..=92) || menu_epoch == crate::security::epoch())
         {
-            self.command(cmd, None);
+            if matches!(cmd, 95..=97) {
+                if let Some(epoch) = menu_epoch
+                    && crate::security::activity()
+                {
+                    match cmd {
+                        95 => {
+                            if let Some(key) = self.attendance_card(false) {
+                                self.start_registration(
+                                    key,
+                                    epoch,
+                                    crate::roll_call::EntryKind::AttendanceLeave,
+                                );
+                            }
+                        }
+                        96 => {
+                            if let Some(key) = self.attendance_card(true) {
+                                self.start_registration(
+                                    key,
+                                    epoch,
+                                    crate::roll_call::EntryKind::AttendanceLate,
+                                );
+                            }
+                        }
+                        97 => {
+                            if let Some(key) = self.duty_card() {
+                                self.start_registration(
+                                    key,
+                                    epoch,
+                                    crate::roll_call::EntryKind::DutySkip,
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                self.command(cmd, None);
+            }
         }
     }
 
@@ -1592,7 +2195,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.4.2\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.7.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,
@@ -1668,7 +2271,10 @@ impl Runtime {
         let Some(g) = self.primary_geometry() else {
             return;
         };
-        let Some(w) = self.package(package).and_then(|p| p.widget(widget)) else {
+        let Some(w) = self
+            .resolve_package(package, widget)
+            .and_then(|p| p.widget(widget))
+        else {
             return;
         };
         let (cw, ch) = size.unwrap_or((w.size.default[0] as i32, w.size.default[1] as i32));
@@ -1699,7 +2305,6 @@ impl Runtime {
         self.layout.instances.push(entry.clone());
         self.save_layout();
         self.spawn(entry);
-        self.sync_calendar();
         self.relayout();
         self.update_plan();
     }
@@ -1710,7 +2315,6 @@ impl Runtime {
             return;
         }
         self.layout.instances.retain(|i| i.id != id);
-        self.sync_calendar();
         self.save_layout();
         if let Some(pos) = self.widgets.iter().position(|l| l.entry.id == id) {
             let mut live = self.widgets.remove(pos);
@@ -1860,7 +2464,11 @@ impl Runtime {
                         variants: w.variants.iter().map(|v| cells(*v)).collect(),
                         favourite: prefs.is_favourite(&p.manifest.id, &w.id),
                         dir: p.dir.clone(),
-                        preview: w.preview.clone(),
+                        preview: if is_teaching_widget(&p.manifest.id, &w.id) {
+                            Default::default()
+                        } else {
+                            w.preview.clone()
+                        },
                     })
             })
             .collect()
@@ -1879,6 +2487,7 @@ impl Runtime {
             }
             self.save_layout();
         } else {
+            self.end_registration();
             self.edit_closing = None;
             let geometries: Vec<(String, Geometry, RECT)> = self
                 .monitors
@@ -1927,7 +2536,9 @@ impl Runtime {
             .instances
             .iter()
             .map(|e| {
-                let manifest = self.package(&e.package).and_then(|p| p.widget(&e.widget));
+                let manifest = self
+                    .resolve_package(&e.package, &e.widget)
+                    .and_then(|p| p.widget(&e.widget));
                 crate::edit::Item {
                     id: e.id.clone(),
                     name: manifest
@@ -1967,6 +2578,242 @@ impl Runtime {
         self.relayout();
         EDITING.store(false, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+// ── pure helpers (teaching integration, menus, commands, pause) ─────────
+
+fn is_attendance_rank_mode(entry: &Instance) -> bool {
+    matches!(
+        entry.settings.get("registerMode").and_then(Value::as_str),
+        Some("leave_rank" | "late_rank")
+    )
+}
+
+fn duty_target(inst: &WidgetInstance, x: f32, y: f32) -> Option<&str> {
+    // Scene::set_prop normalizes SDK attributes to camelCase.
+    let node = inst.renderer.scene.node(inst.renderer.hit_test(x, y)?)?;
+    node.attr("dataDutyId")?
+        .as_str()
+        .filter(|id| !id.is_empty())
+}
+
+fn is_duty_today_mode(entry: &Instance) -> bool {
+    entry.settings.get("displayMode").and_then(Value::as_str) != Some("skip_rank")
+}
+
+fn resolve_package_in<'a>(
+    packages: &'a [InstalledPackage],
+    pkg: &str,
+    widget: &str,
+) -> Option<&'a InstalledPackage> {
+    if let Some(found) = packages.iter().find(|p| p.manifest.id == pkg) {
+        return Some(found);
+    }
+    let target = crate::data_core::legacy_target_package(pkg, widget)?;
+    packages
+        .iter()
+        .find(|p| p.manifest.id == target && p.widget(widget).is_some())
+}
+
+fn is_teaching_widget(package: &str, widget: &str) -> bool {
+    use crate::data_core::{
+        is_announcement, is_attendance, is_duty, is_schedule, is_school_calendar,
+    };
+    is_school_calendar(package, widget)
+        || is_schedule(package, widget)
+        || is_duty(package, widget)
+        || is_attendance(package, widget)
+        || is_announcement(package, widget)
+        || crate::data_core::is_countdown(package, widget)
+}
+
+/// Never initialize an official widget with a private layout value or a sample.
+/// The renderer waits for a validated Studio projection before painting it.
+fn initial_settings(
+    pkg: Option<&InstalledPackage>,
+    entry: &Instance,
+    empty: &crate::data_core::TeachingData,
+    day: &str,
+) -> String {
+    let mut values = crate::data_core::widget_settings(pkg, entry, empty, day);
+    if is_teaching_widget(&entry.package, &entry.widget) {
+        for key in [
+            "_teaching",
+            "_rollCall",
+            "_dutySkip",
+            "targetDate",
+            "targetTime",
+            "startDate",
+            "eventName",
+            "dataJson",
+        ] {
+            values.remove(key);
+        }
+        if crate::data_core::is_schedule(&entry.package, &entry.widget) {
+            let week = serde_json::json!({"1":[],"2":[],"3":[],"4":[],"5":[]});
+            let data = serde_json::json!({"version":1,"odd":week,"even":week,"exceptions":[]});
+            values.insert("dataJson".into(), Value::String(data.to_string()));
+        }
+    }
+    Value::Object(values).to_string()
+}
+
+fn waiting_message(
+    entry: &Instance,
+    p: &crate::campus::Presentation,
+    supported: bool,
+) -> Option<&'static str> {
+    if !is_teaching_widget(&entry.package, &entry.widget) {
+        return None;
+    }
+    if !p.bound {
+        return Some("等待配对");
+    }
+    if p.expired {
+        return Some("缓存已过期\n请联网更新");
+    }
+    if !p.replace {
+        return Some("等待首次同步");
+    }
+    match entry.widget.as_str() {
+        "schedule" if p.timetable.is_none() => Some("等待发布课表"),
+        "school-calendar" if p.calendar.is_none() && p.timetable.is_none() => Some("等待发布校历"),
+        "countdown" if p.countdowns.is_none() => Some("等待发布倒计时"),
+        "countdown" if !p.countdowns.as_ref().is_some_and(|v| v.linked(&entry.id)) => {
+            Some("待关联班级事件")
+        }
+        "announcement" if p.announcements.is_none() => Some("暂无班级通知"),
+        "attendance" if p.attendance.is_none() => Some("考勤尚未启用"),
+        "attendance" if !supported => Some("解锁以升级考勤"),
+        "duty" if p.duty_unpublished => Some("等待发布排班"),
+        "duty" if !is_duty_today_mode(entry) => Some("逃值日记录\n请在 Studio 查看"),
+        _ => None,
+    }
+}
+
+// Preserve the legacy model regression independently of the live renderer.
+#[cfg(test)]
+fn teaching_sync_update(
+    packages: &[InstalledPackage],
+    entry: &Instance,
+    teaching: &crate::data_core::TeachingData,
+    day: &str,
+    last_settings: &str,
+) -> Option<String> {
+    if !is_teaching_widget(&entry.package, &entry.widget) || entry.widget == "countdown" {
+        return None;
+    }
+    let pkg = resolve_package_in(packages, &entry.package, &entry.widget);
+    let settings = crate::data_core::effective_widget_settings(pkg, entry, teaching, day);
+    (settings != last_settings).then_some(settings)
+}
+
+fn package_has_core_teaching_widgets(pkg: &InstalledPackage) -> bool {
+    ["school-calendar", "countdown", "schedule"]
+        .iter()
+        .all(|w| pkg.widget(w).is_some())
+}
+
+fn has_legacy_gallery_entries(prefs: &vitrine_widgets::gallery::Prefs) -> bool {
+    let legacy_pkgs = [
+        crate::data_core::LEGACY_CALENDAR_PACKAGE,
+        crate::data_core::LEGACY_COUNTDOWN_PACKAGE,
+        crate::data_core::LEGACY_SCHEDULE_PACKAGE,
+    ];
+    prefs.favourites.iter().any(|fav| {
+        fav.split_once('/')
+            .and_then(|(pkg, wid)| crate::data_core::legacy_target_package(pkg, wid))
+            .is_some()
+    }) || prefs
+        .order
+        .iter()
+        .any(|id| legacy_pkgs.contains(&id.as_str()))
+        || prefs
+            .collapsed
+            .iter()
+            .any(|id| legacy_pkgs.contains(&id.as_str()))
+        || prefs
+            .hidden
+            .iter()
+            .any(|id| legacy_pkgs.contains(&id.as_str()))
+}
+
+pub(crate) fn ensure_official_suite(epoch: u64) -> Result<bool, String> {
+    let dir = paths::packages_dir().join(crate::data_core::TEACHING_PACKAGE);
+    if let Ok(pkg) = package::open_dir(&dir) {
+        use std::cmp::Ordering;
+        match vitrine_widgets::manifest::compare_versions(
+            &pkg.manifest.version,
+            crate::brand::VERSION,
+        ) {
+            Ordering::Greater => return Ok(false),
+            Ordering::Equal
+                if pkg
+                    .widget("attendance")
+                    .is_some_and(|w| w.interactive && pkg.resolve(&w.entry).is_file()) =>
+            {
+                return Ok(false);
+            }
+            _ => {}
+        }
+    }
+    crate::security::install_official_suite(epoch)?;
+    Ok(true)
+}
+
+fn seed_classroom_instances(packages: &[InstalledPackage]) -> Vec<Instance> {
+    let classroom = [
+        (
+            crate::data_core::LEGACY_CALENDAR_PACKAGE,
+            "school-calendar",
+            0,
+            4,
+            2,
+        ),
+        (
+            crate::data_core::LEGACY_COUNTDOWN_PACKAGE,
+            "countdown",
+            4,
+            4,
+            2,
+        ),
+        (
+            crate::data_core::LEGACY_SCHEDULE_PACKAGE,
+            "schedule",
+            8,
+            6,
+            14,
+        ),
+    ];
+    let mut out = Vec::new();
+    for (legacy_pkg, widget, x, w, h) in classroom {
+        let pkg_id = if packages.iter().any(|p| {
+            p.manifest.id == crate::data_core::TEACHING_PACKAGE && p.widget(widget).is_some()
+        }) {
+            Some(crate::data_core::TEACHING_PACKAGE)
+        } else if packages
+            .iter()
+            .any(|p| p.manifest.id == legacy_pkg && p.widget(widget).is_some())
+        {
+            Some(legacy_pkg)
+        } else {
+            None
+        };
+        if let Some(package) = pkg_id {
+            out.push(Instance {
+                id: vitrine_widgets::layout::new_instance_id(),
+                package: package.into(),
+                widget: widget.into(),
+                monitor: "primary".into(),
+                x,
+                y: 0,
+                w,
+                h,
+                settings: Map::new(),
+            });
+        }
+    }
+    out
 }
 
 // ── pure helpers (menus, commands, pause) ────────────────────────────
@@ -2112,8 +2959,6 @@ fn tray_items(
         Item::Separator,
         Item::check(Runtime::CMD_PAUSE, t("menu.pause"), user_paused),
         Item::check(Runtime::CMD_AUTOSTART, t("menu.autostart"), autostart),
-        Item::action(Runtime::CMD_FOLDER, t("menu.data_folder")),
-        Item::action(Runtime::CMD_SITE, t("menu.get_more")),
         Item::Separator,
         Item::action(Runtime::CMD_QUIT, t("menu.quit")),
     ]
@@ -2136,6 +2981,7 @@ fn menu_decor(cmd: u32) -> crate::flyout::Decor {
     match cmd {
         90 | 93 => return icon('\u{E785}'), // Unlock, shared Fluent / MDL2 code point.
         91 | 94 => return icon('\u{E72E}'), // Lock. Disabled rows inherit muted ink.
+        95..=97 => return icon('\u{E70F}'),
         92 => return icon('\u{E946}'),
         _ => {}
     }
@@ -2265,6 +3111,14 @@ unsafe extern "system" fn host_proc(
         return LRESULT(0);
     }
     match msg {
+        WM_KILLFOCUS if unsafe { IsWindowVisible(hwnd) }.as_bool() => {
+            push(HostMsg::AttendanceKey(crate::roll_call::Key::Close))
+        }
+        WM_CHAR if unsafe { GetForegroundWindow() } == hwnd => {
+            if let Some(key) = crate::roll_call::keyboard(wparam.0) {
+                push(HostMsg::AttendanceKey(key));
+            }
+        }
         WM_VITRINE_POINTER => push(HostMsg::Pointer(PointerEvent::decode(wparam, lparam))),
         WM_APP_TRAY => {
             let (event, pt) = decode_tray(wparam, lparam);
@@ -2313,6 +3167,9 @@ unsafe extern "system" fn host_proc(
             crate::security::lock();
             return LRESULT(1);
         }
+        WM_CLOSE if unsafe { IsWindowVisible(hwnd) }.as_bool() => {
+            push(HostMsg::AttendanceKey(crate::roll_call::Key::Close))
+        }
         WM_CLOSE => {
             if crate::security::is_unlocked() {
                 push(HostMsg::CommandRequest(
@@ -2356,6 +3213,7 @@ pub fn run() -> Result<(), String> {
         }
     }
     crate::security::start()?;
+    crate::campus::start(paths::data_dir());
     unsafe {
         use windows::Win32::System::Com::{
             COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
@@ -2405,7 +3263,9 @@ pub fn run() -> Result<(), String> {
         rt.install_bundled();
         input::start(rt.routing.clone(), host);
         start_icon_poller(rt.routing.clone());
-        rt.tray = Some(Tray::add(host, WM_APP_TRAY, "ClassWidget · 桌面教学组件"));
+        if !crate::campus::banner::isolated_windows() {
+            rt.tray = Some(Tray::add(host, WM_APP_TRAY, "ClassWidget · 桌面教学组件"));
+        }
         rt.reload();
         rt.attach();
         rt.check_power();
@@ -2769,7 +3629,7 @@ mod tests {
     fn tray_menu_structure() {
         let packages = [pkg("dev.a", &[("clock", "Clock")])];
         let items = tray_items(&packages, false, false, false);
-        assert_eq!(items.len(), 11);
+        assert_eq!(items.len(), 9);
         assert_eq!(
             action(&items[0]),
             (Runtime::CMD_GALLERY, "Add widgets…", false, true)
@@ -2792,17 +3652,9 @@ mod tests {
             action(&items[6]),
             (Runtime::CMD_AUTOSTART, "Start with Windows", false, true)
         );
-        assert_eq!(
-            action(&items[7]),
-            (Runtime::CMD_FOLDER, "Open data folder", false, true)
-        );
+        assert_eq!(items[7], Item::Separator);
         assert_eq!(
             action(&items[8]),
-            (Runtime::CMD_SITE, "Get more widgets", false, true)
-        );
-        assert_eq!(items[9], Item::Separator);
-        assert_eq!(
-            action(&items[10]),
             (Runtime::CMD_QUIT, "Quit ClassWidget", false, true)
         );
     }
@@ -2820,7 +3672,7 @@ mod tests {
             assert_eq!(action(&items[5]).2, paused);
             assert_eq!(action(&items[6]).2, autostart);
             // Nothing else is ever checked.
-            for i in [0, 3, 7, 8, 10] {
+            for i in [0, 3, 8] {
                 assert!(!action(&items[i]).2);
             }
         }
@@ -2844,7 +3696,7 @@ mod tests {
         }
         let mut ids = Vec::new();
         walk(&items, &mut ids);
-        assert_eq!(ids.len(), 8 + 1 + 3);
+        assert_eq!(ids.len(), 6 + 1 + 3);
         for id in ids {
             assert_ne!(MenuCommand::decode(id), MenuCommand::Unknown, "id {id}");
         }
@@ -3061,5 +3913,392 @@ mod tests {
         assert_eq!(parse_hotkey(""), None);
         // The last key wins.
         assert_eq!(parse_hotkey("Ctrl+A+B"), Some((0x2, 'B' as u32)));
+    }
+
+    // ── teaching data core & unified package integration ──
+
+    fn instance(id: &str, package: &str, widget: &str) -> Instance {
+        Instance {
+            id: id.into(),
+            package: package.into(),
+            widget: widget.into(),
+            monitor: "primary".into(),
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 2,
+            settings: Map::new(),
+        }
+    }
+
+    #[test]
+    fn resolve_package_handles_direct_and_legacy_fallback() {
+        let unified = pkg(
+            crate::data_core::TEACHING_PACKAGE,
+            &[
+                ("school-calendar", "教学周历"),
+                ("countdown", "倒计时"),
+                ("schedule", "课程表"),
+                ("duty", "值日"),
+                ("attendance", "考勤"),
+                ("announcement", "班级公告"),
+            ],
+        );
+        let legacy_sched = pkg(
+            crate::data_core::LEGACY_SCHEDULE_PACKAGE,
+            &[("schedule", "Schedule")],
+        );
+
+        // When legacy package is absent, legacy IDs resolve to unified package.
+        let only_unified = [unified.clone()];
+        assert_eq!(
+            resolve_package_in(
+                &only_unified,
+                crate::data_core::LEGACY_CALENDAR_PACKAGE,
+                "school-calendar",
+            )
+            .map(|p| p.manifest.id.as_str()),
+            Some(crate::data_core::TEACHING_PACKAGE)
+        );
+        assert_eq!(
+            resolve_package_in(
+                &only_unified,
+                crate::data_core::LEGACY_COUNTDOWN_PACKAGE,
+                "countdown",
+            )
+            .map(|p| p.manifest.id.as_str()),
+            Some(crate::data_core::TEACHING_PACKAGE)
+        );
+        assert_eq!(
+            resolve_package_in(
+                &only_unified,
+                crate::data_core::LEGACY_SCHEDULE_PACKAGE,
+                "schedule",
+            )
+            .map(|p| p.manifest.id.as_str()),
+            Some(crate::data_core::TEACHING_PACKAGE)
+        );
+
+        // Direct match takes precedence if the legacy package is still installed.
+        let both = [legacy_sched, unified.clone()];
+        assert_eq!(
+            resolve_package_in(&both, crate::data_core::LEGACY_SCHEDULE_PACKAGE, "schedule")
+                .map(|p| p.manifest.id.as_str()),
+            Some(crate::data_core::LEGACY_SCHEDULE_PACKAGE)
+        );
+
+        // Non-teaching or missing widgets do not fall back.
+        assert!(resolve_package_in(&only_unified, "dev.other.pack", "clock").is_none());
+        assert!(
+            resolve_package_in(
+                &only_unified,
+                crate::data_core::LEGACY_CALENDAR_PACKAGE,
+                "unknown",
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn standby_never_uses_old_contents_or_a_sample_timetable() {
+        use crate::campus::Presentation;
+        use crate::data_core::{TEACHING_PACKAGE, TeachingData};
+        for kind in [
+            "school-calendar",
+            "countdown",
+            "schedule",
+            "duty",
+            "attendance",
+            "announcement",
+        ] {
+            let mut entry = instance(kind, TEACHING_PACKAGE, kind);
+            for key in [
+                "roster",
+                "firstWeekStart",
+                "eventName",
+                "targetDate",
+                "dataJson",
+                "_teaching",
+                "_rollCall",
+                "_dutySkip",
+            ] {
+                entry
+                    .settings
+                    .insert(key.into(), Value::String("旧班数据".into()));
+            }
+            entry
+                .settings
+                .insert("theme".into(), Value::String("dark".into()));
+            let settings = initial_settings(None, &entry, &TeachingData::default(), "2026-12-14");
+            assert!(!settings.contains("旧班数据"));
+            let settings: Value = serde_json::from_str(&settings).unwrap();
+            assert_eq!(settings["theme"], "dark");
+            if kind == "schedule" {
+                let raw = settings["dataJson"].as_str().unwrap();
+                assert!(crate::schedule_manager::parse_error(raw).is_ok());
+                assert!(
+                    serde_json::from_str::<Value>(raw).unwrap()["odd"]["1"]
+                        .as_array()
+                        .unwrap()
+                        .is_empty()
+                );
+            }
+            assert_eq!(entry.settings["eventName"], "旧班数据");
+            let mut p = Presentation::default();
+            assert_eq!(waiting_message(&entry, &p, true), Some("等待配对"));
+            p.bound = true;
+            assert_eq!(waiting_message(&entry, &p, true), Some("等待首次同步"));
+            p.replace = true;
+            p.duty_unpublished = true;
+            assert!(waiting_message(&entry, &p, true).is_some());
+            p.expired = true;
+            assert!(
+                waiting_message(&entry, &p, true)
+                    .unwrap()
+                    .contains("已过期")
+            );
+            assert_eq!(
+                waiting_message(&entry, &Presentation::default(), true),
+                Some("等待配对")
+            );
+        }
+        assert_eq!(
+            waiting_message(
+                &instance("clock", "demo", "clock"),
+                &Presentation::default(),
+                true
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn legacy_projection_covers_five_widgets_dedups_and_updates_on_day_rollover() {
+        use crate::data_core::*;
+        let unified = pkg(
+            TEACHING_PACKAGE,
+            &[
+                ("school-calendar", "教学周历"),
+                ("countdown", "倒计时"),
+                ("schedule", "课程表"),
+                ("duty", "值日"),
+                ("attendance", "考勤"),
+                ("announcement", "班级公告"),
+            ],
+        );
+        let packages = [unified];
+        let mut teaching = TeachingData {
+            term: TermConfig {
+                revision: 1,
+                first_week_start: "2026-08-31".into(),
+                last_week: 21,
+                last_week_end: String::new(),
+                fallback_current_week: 15,
+            },
+            duty: DutyConfig {
+                revision: 1,
+                mode: DutyMode::Rotation,
+                groups: vec![
+                    DutyGroup {
+                        id: "g1".into(),
+                        name: "第一组".into(),
+                        slots: vec![],
+                    },
+                    DutyGroup {
+                        id: "g2".into(),
+                        name: "第二组".into(),
+                        slots: vec![],
+                    },
+                ],
+                rotation: DutyRotation {
+                    group_order: vec!["g1".into(), "g2".into()],
+                    start_date: "2026-12-14".into(),
+                    cycle: RotationCycle::SchoolDay,
+                    skip_weekends_and_holidays: true,
+                    offset: 0,
+                },
+                ..Default::default()
+            },
+            attendance: AttendanceConfig {
+                revision: 1,
+                expected_count: 45,
+                ..Default::default()
+            },
+            announcement: AnnouncementConfig {
+                revision: 1,
+                items: vec![AnnouncementItem {
+                    id: "a1".into(),
+                    title: "周一通知".into(),
+                    body: "仅周一有效".into(),
+                    pinned: false,
+                    priority: AnnouncementPriority::Normal,
+                    start_date: "2026-12-14".into(),
+                    end_date: "2026-12-14".into(),
+                    ..Default::default()
+                }],
+            },
+            ..Default::default()
+        };
+
+        let cal = instance("cal1", TEACHING_PACKAGE, "school-calendar");
+        let sched = instance("sched1", TEACHING_PACKAGE, "schedule");
+        let duty = instance("duty1", TEACHING_PACKAGE, "duty");
+        let att = instance("att1", TEACHING_PACKAGE, "attendance");
+        let ann = instance("ann1", TEACHING_PACKAGE, "announcement");
+        let cnt = instance("cnt1", TEACHING_PACKAGE, "countdown");
+
+        // Legacy TeachingData did not project countdowns.
+        assert!(teaching_sync_update(&packages, &cnt, &teaching, "2026-12-14", "").is_none());
+
+        // Initial sync produces updates for all 5 teaching widgets.
+        let cal_s = teaching_sync_update(&packages, &cal, &teaching, "2026-12-14", "").unwrap();
+        let sched_s = teaching_sync_update(&packages, &sched, &teaching, "2026-12-14", "").unwrap();
+        let duty_s = teaching_sync_update(&packages, &duty, &teaching, "2026-12-14", "").unwrap();
+        let att_s = teaching_sync_update(&packages, &att, &teaching, "2026-12-14", "").unwrap();
+        let ann_s = teaching_sync_update(&packages, &ann, &teaching, "2026-12-14", "").unwrap();
+
+        // Same day & unchanged data -> deduped (no redundant QuickJS dispatch).
+        assert!(teaching_sync_update(&packages, &cal, &teaching, "2026-12-14", &cal_s).is_none());
+        assert!(
+            teaching_sync_update(&packages, &sched, &teaching, "2026-12-14", &sched_s).is_none()
+        );
+        assert!(teaching_sync_update(&packages, &duty, &teaching, "2026-12-14", &duty_s).is_none());
+        assert!(teaching_sync_update(&packages, &att, &teaching, "2026-12-14", &att_s).is_none());
+        assert!(teaching_sync_update(&packages, &ann, &teaching, "2026-12-14", &ann_s).is_none());
+
+        // Day rollover 2026-12-14 -> 2026-12-15 updates duty, attendance, and announcement.
+        let duty_next =
+            teaching_sync_update(&packages, &duty, &teaching, "2026-12-15", &duty_s).unwrap();
+        let duty_v: Value = serde_json::from_str(&duty_next).unwrap();
+        assert_eq!(duty_v["_teaching"]["today"]["groupName"], "第二组");
+
+        let att_next =
+            teaching_sync_update(&packages, &att, &teaching, "2026-12-15", &att_s).unwrap();
+        let att_v: Value = serde_json::from_str(&att_next).unwrap();
+        assert_eq!(att_v["_teaching"]["date"], "2026-12-15");
+
+        let ann_next =
+            teaching_sync_update(&packages, &ann, &teaching, "2026-12-15", &ann_s).unwrap();
+        let ann_v: Value = serde_json::from_str(&ann_next).unwrap();
+        assert_eq!(ann_v["_teaching"]["totalActive"], 0);
+
+        // Week rollover 2026-12-14 -> 2026-12-21 updates school-calendar week.
+        let cal_next =
+            teaching_sync_update(&packages, &cal, &teaching, "2026-12-21", &cal_s).unwrap();
+        let cal_v: Value = serde_json::from_str(&cal_next).unwrap();
+        assert_eq!(cal_v["currentWeek"], 17);
+
+        // TeachingData term change updates schedule as well.
+        teaching.term.last_week = 22;
+        let sched_next =
+            teaching_sync_update(&packages, &sched, &teaching, "2026-12-15", &sched_s).unwrap();
+        let sched_v: Value = serde_json::from_str(&sched_next).unwrap();
+        assert_eq!(sched_v["lastWeek"], 22);
+    }
+
+    #[test]
+    fn seed_layout_prefers_unified_teaching_package_with_legacy_fallback() {
+        let unified = pkg(
+            crate::data_core::TEACHING_PACKAGE,
+            &[
+                ("school-calendar", "教学周历"),
+                ("countdown", "倒计时"),
+                ("schedule", "课程表"),
+            ],
+        );
+        let legacy_cal = pkg(
+            crate::data_core::LEGACY_CALENDAR_PACKAGE,
+            &[("school-calendar", "Calendar")],
+        );
+        let legacy_cnt = pkg(
+            crate::data_core::LEGACY_COUNTDOWN_PACKAGE,
+            &[("countdown", "Countdown")],
+        );
+        let legacy_sched = pkg(
+            crate::data_core::LEGACY_SCHEDULE_PACKAGE,
+            &[("schedule", "Schedule")],
+        );
+
+        let seeded_unified = seed_classroom_instances(&[
+            legacy_cal.clone(),
+            legacy_cnt.clone(),
+            legacy_sched.clone(),
+            unified,
+        ]);
+        assert_eq!(seeded_unified.len(), 3);
+        assert!(
+            seeded_unified
+                .iter()
+                .all(|i| i.package == crate::data_core::TEACHING_PACKAGE)
+        );
+
+        let seeded_legacy = seed_classroom_instances(&[legacy_cal, legacy_cnt, legacy_sched]);
+        assert_eq!(seeded_legacy.len(), 3);
+        assert_eq!(
+            seeded_legacy[0].package,
+            crate::data_core::LEGACY_CALENDAR_PACKAGE
+        );
+        assert_eq!(
+            seeded_legacy[1].package,
+            crate::data_core::LEGACY_COUNTDOWN_PACKAGE
+        );
+        assert_eq!(
+            seeded_legacy[2].package,
+            crate::data_core::LEGACY_SCHEDULE_PACKAGE
+        );
+    }
+
+    #[test]
+    fn migration_helpers_detect_legacy_gallery_and_core_widgets() {
+        let mut prefs = vitrine_widgets::gallery::Prefs::default();
+        assert!(!has_legacy_gallery_entries(&prefs));
+
+        prefs.favourites.push(format!(
+            "{}/school-calendar",
+            crate::data_core::LEGACY_CALENDAR_PACKAGE
+        ));
+        assert!(has_legacy_gallery_entries(&prefs));
+
+        let partial = pkg(
+            crate::data_core::TEACHING_PACKAGE,
+            &[("school-calendar", "教学周历"), ("countdown", "倒计时")],
+        );
+        assert!(!package_has_core_teaching_widgets(&partial));
+
+        let full = pkg(
+            crate::data_core::TEACHING_PACKAGE,
+            &[
+                ("school-calendar", "教学周历"),
+                ("countdown", "倒计时"),
+                ("schedule", "课程表"),
+            ],
+        );
+        assert!(package_has_core_teaching_widgets(&full));
+    }
+
+    #[test]
+    fn card_mode_predicates_and_tray_decor_cover_duty_skip_and_rankings() {
+        let mut att = instance("att1", crate::data_core::TEACHING_PACKAGE, "attendance");
+        assert!(!is_attendance_rank_mode(&att));
+        att.settings
+            .insert("registerMode".into(), Value::String("late_rank".into()));
+        assert!(is_attendance_rank_mode(&att));
+        att.settings
+            .insert("registerMode".into(), Value::String("leave_rank".into()));
+        assert!(is_attendance_rank_mode(&att));
+        att.settings
+            .insert("registerMode".into(), Value::String("late".into()));
+        assert!(!is_attendance_rank_mode(&att));
+
+        let mut duty = instance("duty1", crate::data_core::TEACHING_PACKAGE, "duty");
+        assert!(is_duty_today_mode(&duty));
+        duty.settings
+            .insert("displayMode".into(), Value::String("today".into()));
+        assert!(is_duty_today_mode(&duty));
+        duty.settings
+            .insert("displayMode".into(), Value::String("skip_rank".into()));
+        assert!(!is_duty_today_mode(&duty));
+
+        assert_eq!(menu_decor(97).icon, Some('\u{E70F}'));
     }
 }

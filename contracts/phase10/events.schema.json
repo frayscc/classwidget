@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://classwidget.invalid/contracts/phase10/events.schema.json",
+  "title": "ClassWidget WebSocket v1",
+  "$defs": {
+    "subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"subscribe"},
+        "classIds": {
+          "type": "array",
+          "items": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+          "maxItems": 100,
+          "uniqueItems": true
+        }
+      },
+      "required": ["type"]
+    },
+    "subscribed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"subscribed"},
+        "classIds": {
+          "type": "array",
+          "items": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+          "maxItems": 100
+        },
+        "bindingId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+        "generation": {"type":"integer","minimum":0,"maximum":9007199254740991}
+      },
+      "required": ["type"],
+      "oneOf": [
+        {"required":["classIds"],"not":{"anyOf":[{"required":["bindingId"]},{"required":["generation"]}]}},
+        {"required":["bindingId","generation"],"not":{"required":["classIds"]}}
+      ]
+    },
+    "displayChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"display.changed"},
+        "bindingId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+        "generation": {"type":"integer","minimum":0,"maximum":9007199254740991},
+        "displayRevision": {"type":"integer","minimum":0,"maximum":9007199254740991}
+      },
+      "required": ["type","bindingId","generation","displayRevision"]
+    },
+    "bindingRevoked": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"binding.revoked"},
+        "bindingId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+        "generation": {"type":"integer","minimum":0,"maximum":9007199254740991}
+      },
+      "required": ["type","bindingId","generation"]
+    },
+    "classChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"class.changed"},
+        "classId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+        "revisions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rosterRevision": {"type":"integer","minimum":0,"maximum":9007199254740991},
+            "calendarRevision": {"type":"integer","minimum":0,"maximum":9007199254740991},
+            "planRevision": {"type":"integer","minimum":0,"maximum":9007199254740991},
+            "counterRevision": {"type":"integer","minimum":0,"maximum":9007199254740991},
+            "recordsRevision": {"type":"integer","minimum":0,"maximum":9007199254740991},
+            "displayRevision": {"type":"integer","minimum":0,"maximum":9007199254740991}
+          },
+          "required": [
+            "rosterRevision",
+            "calendarRevision",
+            "planRevision",
+            "counterRevision",
+            "recordsRevision",
+            "displayRevision"
+          ]
+        }
+      },
+      "required": ["type","classId","revisions"]
+    },
+    "deviceStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"devices.changed"},
+        "classId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
+        "displayRevision": {"type":"integer","minimum":0,"maximum":9007199254740991}
+      },
+      "required": ["type","classId","displayRevision"]
+    },
+    "accessRevoked": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"class.accessRevoked"},
+        "classId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"}
+      },
+      "required": ["type","classId"]
+    },
+    "subscriptionError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"type":{"const":"subscription.error"},"code":{"type":"string","enum":["FORBIDDEN","INVALID_INPUT"]}},
+      "required": ["type","code"]
+    }
+  },
+  "oneOf": [
+    {"$ref":"#/$defs/subscribe"},
+    {"$ref":"#/$defs/subscribed"},
+    {"$ref":"#/$defs/displayChanged"},
+    {"$ref":"#/$defs/bindingRevoked"},
+    {"$ref":"#/$defs/classChanged"},
+    {"$ref":"#/$defs/deviceStatus"},
+    {"$ref":"#/$defs/accessRevoked"},
+    {"$ref":"#/$defs/subscriptionError"}
+  ]
+}

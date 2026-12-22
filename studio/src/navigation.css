@@ -1,0 +1,347 @@
+/* Studio uses the existing V1.4 palette in both modes. */
+.cw-shell {
+  --rail: 204px;
+  --inset: clamp(18px, 1.8vw, 32px);
+  padding-left: var(--rail);
+}
+.cw-shell.cw-compact {
+  --rail: 68px;
+}
+.cw-sidebar {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 6;
+  width: var(--rail);
+  background: var(--paper);
+  color: var(--ink);
+  border-right: 1px solid var(--line);
+}
+.cw-logo,
+.cw-person,
+.cw-title {
+  display: flex;
+  align-items: center;
+}
+.cw-logo {
+  height: 76px;
+  flex: none;
+  gap: 10px;
+  padding: 0 20px;
+  font-size: 19px;
+  letter-spacing: -0.5px;
+  font-weight: 700;
+}
+.cw-logo img {
+  width: 32px;
+  height: 32px;
+}
+.cw-logo button {
+  margin-left: auto;
+}
+.cw-sidebar nav {
+  flex: 1;
+  padding: 0 12px 12px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.cw-sidebar nav [role='group'] + [role='group'] {
+  margin-top: 17px;
+}
+.cw-section {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 500;
+  line-height: 30px;
+  padding: 0 12px;
+}
+.cw-sidebar nav button {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 42px;
+  margin: 2px 0;
+  padding: 0 13px;
+  font-size: 15px;
+  color: var(--ink);
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.cw-sidebar nav button:hover {
+  background: var(--bg);
+  color: var(--blue);
+}
+.cw-sidebar nav button[aria-current] {
+  background: var(--ice);
+  color: var(--blue);
+  font-weight: 600;
+}
+.cw-sidebar nav button i {
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warm);
+}
+.cw-person {
+  margin: 0 14px;
+  border-top: 1px solid var(--line);
+  gap: 4px;
+  padding: 13px 3px;
+  justify-content: space-between;
+}
+.cw-identity {
+  display: grid;
+  min-width: 0;
+  padding-left: 6px;
+}
+.cw-identity strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.cw-identity span,
+.cw-session {
+  color: var(--sub);
+  font-size: 13px;
+}
+.cw-session {
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.cw-shell .top,
+.cw-shell main {
+  width: min(calc(100% - 2 * var(--inset)), 1520px);
+  margin-inline: auto;
+}
+.cw-shell .top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 76px;
+  flex-wrap: wrap;
+  padding-block: 8px;
+}
+.cw-title {
+  gap: 16px;
+  min-width: 0;
+}
+.cw-title h1 {
+  font-size: 23px;
+  line-height: 1.4;
+  font-weight: 650;
+  letter-spacing: 0.1px;
+}
+.cw-title p {
+  font-size: 13px;
+  color: var(--sub);
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.cw-title .art {
+  width: 70px;
+  height: 50px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.cw-shell .top-actions {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cw-shell .class-picker select {
+  max-width: 176px;
+  text-overflow: ellipsis;
+}
+.cw-shell .top-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cw-shell .workspace {
+  padding-top: 18px;
+}
+.cw-shell .page-heading {
+  margin: 0 0 12px;
+  min-height: 0;
+}
+.cw-shell .skip {
+  z-index: 20;
+}
+.cw-shell .top-actions .demo-menu {
+  z-index: 8;
+}
+.cw-drawer {
+  padding: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  height: 100dvh;
+  width: min(300px, 90vw);
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+.cw-drawer::backdrop {
+  background: rgb(10 24 44 / 35%);
+}
+.cw-drawer .cw-sidebar {
+  position: static;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+body:has(.cw-drawer[open]) {
+  overflow: hidden;
+}
+@media (min-width: 1100px) {
+  .cw-compact .cw-logo span,
+  .cw-compact .cw-identity,
+  .cw-compact .cw-sidebar nav button span {
+    display: none;
+  }
+  .cw-compact .cw-sidebar nav {
+    padding-inline: 10px;
+  }
+  .cw-compact .cw-logo,
+  .cw-compact .cw-person,
+  .cw-compact .cw-sidebar nav button {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .cw-compact .cw-sidebar nav button i {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+  }
+  .cw-compact .cw-section {
+    font-size: 0;
+    height: 1px;
+    background: var(--line);
+    margin: 10px 4px;
+  }
+}
+@media (max-height: 780px) {
+  .cw-logo {
+    height: 66px;
+  }
+  .cw-sidebar nav button {
+    min-height: 38px;
+  }
+  .cw-sidebar nav [role='group'] + [role='group'] {
+    margin-top: 9px;
+  }
+  .cw-section {
+    line-height: 27px;
+  }
+  .cw-person {
+    padding-block: 9px;
+  }
+  .cw-shell .top {
+    min-height: 66px;
+    padding-block: 6px;
+  }
+  .cw-shell .workspace {
+    padding-top: 14px;
+  }
+}
+@media (min-width: 1100px) and (max-width: 1280px) {
+  .cw-shell:not(.cw-compact) {
+    --rail: 184px;
+    --inset: 16px;
+  }
+  .cw-shell .top-actions {
+    gap: 5px;
+  }
+  .cw-shell .class-picker select {
+    max-width: 130px;
+  }
+  .cw-title {
+    gap: 5px;
+  }
+}
+@media (max-width: 1099px) {
+  .cw-shell,
+  .cw-shell.cw-compact {
+    --rail: 0px;
+    --inset: 16px;
+  }
+  .cw-shell .top {
+    padding-left: 46px;
+  }
+  .cw-shell .cw-menu {
+    position: absolute;
+    left: var(--inset);
+    top: 13px;
+    width: 38px;
+    height: 42px;
+  }
+  .cw-shell .top-actions {
+    gap: 5px;
+  }
+  .cw-sidebar nav button {
+    min-height: 44px;
+  }
+  .cw-shell .class-picker select {
+    max-width: 135px;
+  }
+}
+@media (max-width: 920px) {
+  .cw-shell .top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .cw-title {
+    justify-content: space-between;
+  }
+  .cw-shell .top-actions {
+    margin-left: -46px;
+    justify-content: space-between;
+  }
+  .cw-shell .top-actions .demo-menu {
+    position: fixed;
+    top: 108px;
+    right: 14px;
+    max-width: calc(100vw - 28px);
+    max-height: calc(100dvh - 130px);
+    overflow: auto;
+  }
+}
+@media (max-width: 620px) {
+  .cw-shell {
+    --inset: 12px;
+  }
+  .cw-title h1 {
+    font-size: 20px;
+  }
+  .cw-title p {
+    font-size: 12px;
+  }
+  .cw-title .art {
+    width: 52px;
+    height: 40px;
+  }
+  .cw-shell .class-picker {
+    max-width: 40%;
+  }
+  .cw-shell .top-sync {
+    order: 5;
+    width: 100%;
+    font-size: 12px;
+  }
+  .cw-shell .top-actions .demo-button {
+    padding-inline: 4px;
+    min-height: 40px;
+    gap: 2px;
+  }
+  .cw-shell .demo-button svg {
+    display: none;
+  }
+  .cw-shell .workspace {
+    padding-top: 12px;
+  }
+}
