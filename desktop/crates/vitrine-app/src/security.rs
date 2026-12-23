@@ -123,6 +123,7 @@ pub enum Op {
         announcement: crate::data_core::AnnouncementConfig,
     },
     MigrateTeachingSuite,
+    Wallpaper(String, crate::paper::imported::Change),
     SaveConfig(Config),
     SaveGallery(Prefs),
     Install(String),
@@ -408,6 +409,17 @@ fn dispatch_with_activity(
                 }
                 Op::RecoverLayout(token) => crate::layout_recovery::commit(&data_dir, token)?,
                 Op::SaveLayout(layout) => save_layout(&data_dir.join("layout.json"), layout)?,
+                Op::Wallpaper(id, change) => {
+                    crate::paper::imported::commit(&id, change).map_err(|e| e.to_string())?
+                }
+                Op::SaveConfig(config)
+                    if config.wallpaper.style == 10
+                        && crate::paper::imported::folder(&config.wallpaper.imported)
+                            .and_then(|d| crate::paper::imported::read(&d))
+                            .is_err() =>
+                {
+                    return Err("壁纸不可用".into());
+                }
                 Op::SaveConfig(config) if !config.wallpaper.valid() => {
                     return Err("请检查壁纸和城市设置。".into());
                 }
@@ -698,7 +710,7 @@ pub(crate) fn install_official_suite(epoch: u64) -> Result<(), String> {
         m.authorize(Session::from_id(epoch)).map_err(error)?;
         a.data_dir.join("packages")
     };
-    let bytes = include_bytes!("../../../../teaching-0.11.1.vitrine");
+    let bytes = include_bytes!("../../../../teaching-0.11.2.vitrine");
     let prepared = package::prepare_reader(std::io::Cursor::new(bytes.as_slice()), &dir)
         .map_err(|e| e.to_string())?;
     commit_install(authority, Some(epoch), prepared, false).map(|_| ())
@@ -898,7 +910,7 @@ mod tests {
     fn upgrade_preserves_layout_bytes_and_never_restores_over_live_edits() {
         let (sandbox, auth, password) = fixture();
         let path = sandbox.0.join("layout.json");
-        let snapshot = sandbox.0.join("layout.json.before-0.11.1.bak");
+        let snapshot = sandbox.0.join("layout.json.before-0.11.2.bak");
         let raw = if let Some(source) = std::env::var_os("CW_TEST_UPGRADE_LAYOUT") {
             std::fs::read(source).unwrap()
         } else {
@@ -1200,6 +1212,12 @@ mod tests {
         let ops = vec![
             Op::SaveLayout(Layout::default()),
             Op::SaveConfig(Config::default()),
+            Op::Wallpaper("0".repeat(32), crate::paper::imported::Change::Import),
+            Op::Wallpaper("0".repeat(32), crate::paper::imported::Change::Delete),
+            Op::Wallpaper(
+                "0".repeat(32),
+                crate::paper::imported::Change::Edit("新名称".into(), 360, 1080, vec![]),
+            ),
             Op::SaveGallery(Prefs::default()),
             Op::SaveTerm {
                 expected_revision: 0,

@@ -9,7 +9,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2);
-const exe=path.resolve(args.includes('--exe')?args[args.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.11.1/ClassWidget.exe'));
+const exe=path.resolve(args.includes('--exe')?args[args.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.11.2/ClassWidget.exe'));
 const uiPause=args.includes('--ui-pause'), idle=args.includes('--idle'), noEdit=args.includes('--no-edit');
 const legacy=args.includes('--legacy');
 const suite='dev.classwidget.teaching';
@@ -99,7 +99,7 @@ try{
   assert.deepEqual(layout.instances.map(x=>x.widget).sort(),[...ids].sort());
   const pkg=await readJson(path.join(profile,'packages',suite,'vitrine.json'));
   assert.equal(pkg.id,suite);
-  assert.equal(pkg.version,"0.11.1");
+  assert.equal(pkg.version,"0.11.2");
   assert.deepEqual(pkg.widgets.filter(w=>w.interactive).map(w=>w.id).sort(),["attendance","duty","shortcuts"].sort());
   assert.deepEqual(pkg.widgets.map(w=>w.id).sort(),[...ids,'duty','attendance','announcement','shortcuts','flip-clock','weather'].sort());
   const core=await readJson(coreFile);
@@ -134,8 +134,8 @@ try{
   const today=[now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
   const skipRec={date:today,studentId:'01'};
   await denied('RecordDutySkip',{expected_revision:core.duty.revision,record:skipRec},session);
-  for(const [kind,data]of [['SaveLayout',{...layout,version:999}],['SaveConfig',{}],['ChangeShortcut',{instance:'fake',expected:null,action:{Remove:0}}],['SaveGallery',{}],['Install',path.join(root,'teaching-0.11.1.vitrine')],['Uninstall',suite],['Autostart',true],['DevPath',path.join(root,'dist')],['Activity'],['Change',{old:password,new:newPassword,confirmation:newPassword}]])await denied(kind,data,session);
-  for(const argv of [['--quit'],['--edit'],['install',path.join(root,'teaching-0.11.1.vitrine')]])assert.notEqual(await cli(argv),0);
+  for(const [kind,data]of [['SaveLayout',{...layout,version:999}],['SaveConfig',{}],['ChangeShortcut',{instance:'fake',expected:null,action:{Remove:0}}],['SaveGallery',{}],['Install',path.join(root,'teaching-0.11.2.vitrine')],['Uninstall',suite],['Autostart',true],['DevPath',path.join(root,'dist')],['Activity'],['Change',{old:password,new:newPassword,confirmation:newPassword}]])await denied(kind,data,session);
+  for(const argv of [['--quit'],['--edit'],['install',path.join(root,'teaching-0.11.2.vitrine')]])assert.notEqual(await cli(argv),0);
   assert.deepEqual(await fs.readFile(layoutFile),saved);assert.equal(host.exitCode,null);mark('locked management matrix and CLI bypass attempts rejected');for(const page of ['wallpaper','about','security','schedule','term','duty','attendance','announcement']){const helper=launch(['--panel','--page',page]);await sleep(700);assert.equal((await ok('Status')).unlocked,false);assert.deepEqual(await fs.readFile(layoutFile),saved);if(helper.exitCode===null)helper.kill();}mark('new management routes remain locked and do not change layout');
   const old=session;session=(await ok('Unlock',password)).session;await denied('SaveLayout',layout,old);mark('old asynchronous session rejected after re-unlock');await denied('SaveConfig',{managementTheme:1},old);assert.equal(JSON.parse(await fs.readFile(path.join(profile,'settings.json'),'utf8')).managementTheme,2);mark('theme write rejects revoked management session');
   await denied('MigrateTeachingSuite',undefined,old);

@@ -10,6 +10,8 @@ struct Place {
     city: String,
     region: String,
     name: String,
+    #[serde(default)]
+    zone: String,
     lat: f64,
     lon: f64,
     forecast: Option<Forecast>,
@@ -42,6 +44,17 @@ fn cache(city: &str) -> Option<Place> {
     .then_some(info)
 }
 
+pub fn location(city: &str) -> Option<(f64, f64, chrono_tz::Tz)> {
+    let p = cache(city)?;
+    Some((
+        p.lat,
+        p.lon,
+        p.zone.parse().ok().or_else(|| {
+            (p.zone.is_empty() && (73.0..=135.).contains(&p.lon))
+                .then_some(chrono_tz::Asia::Shanghai)
+        })?,
+    ))
+}
 pub fn status(city: &str) -> String {
     let Some(w) = cache(city) else {
         return "等待城市数据 · 请检查网络和城市名称".into();
@@ -120,10 +133,9 @@ fn request(city: &str, saved: Option<Place>, card: bool) -> Option<(Place, bool)
     let mut place = if let Some(old) = saved {
         old
     } else {
-        let mut url = url::Url::parse(
-            "https://geocoding-api.open-meteo.com/v1/search?count=1&countryCode=CN&language=zh",
-        )
-        .ok()?;
+        let mut url =
+            url::Url::parse("https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh")
+                .ok()?;
         let query = city.replace('，', ",");
         let (name, region) = query.split_once(',').unwrap_or((&query, ""));
         let name = name.trim().strip_suffix('市').unwrap_or(name.trim());
@@ -139,6 +151,7 @@ fn request(city: &str, saved: Option<Place>, card: bool) -> Option<(Place, bool)
             city: city.to_owned(),
             region: item["admin1"].as_str().unwrap_or("").into(),
             name: item["name"].as_str()?.into(),
+            zone: item["timezone"].as_str().unwrap_or_default().into(),
             lat: item["latitude"].as_f64()?,
             lon: item["longitude"].as_f64()?,
             forecast: None,
@@ -148,7 +161,7 @@ fn request(city: &str, saved: Option<Place>, card: bool) -> Option<(Place, bool)
         let value = get(
             &agent,
             &format!(
-                "https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_min,temperature_2m_max&timezone=Asia%2FShanghai&forecast_days=5",
+                "https://api.open-meteo.com/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_min,temperature_2m_max&timezone=auto&forecast_days=5",
                 place.lat, place.lon
             ),
         );
@@ -178,14 +191,17 @@ fn projection(city: &str, place: Option<&Place>, failed: bool, now: i64) -> Valu
     if !(0..86400).contains(&age) {
         return json!({"state":loading});
     }
-    let today = chrono::DateTime::from_timestamp(now.saturating_add(8 * 3600), 0)
+    let zone = p.zone.parse().unwrap_or(chrono_tz::Asia::Shanghai);
+    let local = chrono::DateTime::from_timestamp(now, 0)
         .unwrap_or_default()
-        .format("%Y-%m-%d")
-        .to_string();
+        .with_timezone(&zone);
+    let today = local.format("%Y-%m-%d").to_string();
     let days: Vec<_> = f.days.iter().filter(|d| d.date >= today).collect();
-    let at = chrono::DateTime::from_timestamp(f.time.saturating_add(8 * 3600), 0)
+    let stamp = chrono::DateTime::from_timestamp(f.time, 0)
         .unwrap_or_default()
-        .format(if (now + 8 * 3600) / 86400 != (f.time + 8 * 3600) / 86400 {
+        .with_timezone(&zone);
+    let at = stamp
+        .format(if local.date_naive() != stamp.date_naive() {
             "昨日 %H:%M"
         } else {
             "%H:%M"
@@ -331,6 +347,7 @@ mod tests {
         let weather = json!({"current":{"temperature_2m":-0.6,"weather_code":3,"is_day":0},
           "daily":{"time":["2023-11-14","2023-11-15","2023-11-16"],"temperature_2m_min":[0,-2,null],"temperature_2m_max":[4,5,7],"weather_code":[3,95,0]}});
         let p = Place {
+            zone: "Asia/Shanghai".into(),
             city: "杭州".into(),
             region: "浙江".into(),
             name: "杭州".into(),

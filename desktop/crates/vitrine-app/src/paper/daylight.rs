@@ -26,31 +26,33 @@ impl Day {
         latitude: f64,
         longitude: f64,
     ) -> Self {
-        let a =
-            std::f64::consts::TAU * (ordinal0 as f64 + utc_minutes / 1440. - 0.5) / length as f64;
-        let (s, c) = a.sin_cos();
-        let (s2, c2) = (2. * a).sin_cos();
-        let (s3, c3) = (3. * a).sin_cos();
-        let eq = 229.18 * (0.000075 + 0.001868 * c - 0.032077 * s - 0.014615 * c2 - 0.040849 * s2);
-        let decl = 0.006918 - 0.399912 * c + 0.070257 * s - 0.006758 * c2 + 0.000907 * s2
-            - 0.002697 * c3
-            + 0.00148 * s3;
-        let (sin_lat, cos_lat) = latitude.to_radians().sin_cos();
-        let ha = (90.833_f64.to_radians().cos() - sin_lat * decl.sin()) / (cos_lat * decl.cos());
+        let (noon, ha, _) = solar_geometry(ordinal0, length, utc_minutes, latitude, longitude);
         if ha.abs() >= 1. {
-            return if ha > 0. {
-                Self::local(0.)
-            } else {
-                Self::local(720.)
-            };
+            return Self::local(if ha > 0. { 0. } else { 720. });
         }
-        Self::at(
-            utc_minutes,
-            720. - 4. * longitude - eq,
-            4. * ha.acos().to_degrees(),
-        )
+        Self::at(utc_minutes, noon, 4. * ha.acos().to_degrees())
     }
-
+}
+pub(super) fn solar_geometry(
+    ordinal0: u32,
+    length: u32,
+    utc_minutes: f64,
+    latitude: f64,
+    longitude: f64,
+) -> (f64, f64, f64) {
+    let a = std::f64::consts::TAU * (ordinal0 as f64 + utc_minutes / 1440. - 0.5) / length as f64;
+    let (s, c) = a.sin_cos();
+    let (s2, c2) = (2. * a).sin_cos();
+    let (s3, c3) = (3. * a).sin_cos();
+    let eq = 229.18 * (0.000075 + 0.001868 * c - 0.032077 * s - 0.014615 * c2 - 0.040849 * s2);
+    let decl = 0.006918 - 0.399912 * c + 0.070257 * s - 0.006758 * c2 + 0.000907 * s2
+        - 0.002697 * c3
+        + 0.00148 * s3;
+    let (sin_lat, cos_lat) = latitude.to_radians().sin_cos();
+    let ha = (90.833_f64.to_radians().cos() - sin_lat * decl.sin()) / (cos_lat * decl.cos());
+    (720. - 4. * longitude - eq, ha, decl)
+}
+impl Day {
     fn at(minutes: f64, noon: f64, half: f64) -> Self {
         let t = (minutes - noon + 720.).rem_euclid(1440.) - 720.;
         let phase = if t.abs() < half {

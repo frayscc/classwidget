@@ -1,5 +1,6 @@
 //! A click-through desktop child. Never change the Windows wallpaper or shell settings.
 pub(crate) mod daylight;
+pub mod imported;
 pub mod landscape;
 pub mod weather;
 use chrono::{Datelike, Timelike};
@@ -129,6 +130,7 @@ fn paint(dc: &ID2D1DeviceContext, bitmap: &ID2D1Bitmap1, width: f32, height: f32
 #[derive(Clone, Copy, PartialEq)]
 struct Frame {
     style: u8,
+    asset: Option<(u128, usize)>,
     minute: i64,
     coordinates: Option<(f64, f64)>,
 }
@@ -137,6 +139,7 @@ impl Frame {
         let dynamic = style > 6;
         Self {
             style,
+            asset: None,
             minute: if dynamic {
                 chrono::Utc::now().timestamp().div_euclid(60)
             } else {
@@ -197,6 +200,31 @@ impl Job {
         std::thread::Builder::new()
             .name("wallpaper".into())
             .spawn(move || {
+                if let Some((id, i)) = key.asset {
+                    let Ok(img) =
+                        imported::image(&imported::root().join(format!("{id:032x}")), i, false)
+                    else {
+                        return;
+                    };
+                    let frames = sizes
+                        .into_iter()
+                        .map(|(w, h)| {
+                            let scale = (2560. / w as f32).min(1600. / h as f32).min(1.);
+                            let img = img.resize_to_fill(
+                                (w as f32 * scale).max(1.) as u32,
+                                (h as f32 * scale).max(1.) as u32,
+                                image::imageops::FilterType::Triangle,
+                            );
+                            Arc::new(Pixels {
+                                w: img.width(),
+                                h: img.height(),
+                                rgba: img.into_rgba8().into_raw(),
+                            })
+                        })
+                        .collect();
+                    let _ = tx.send(frames);
+                    return;
+                }
                 let light = key.light();
                 let frames = sizes
                     .into_iter()
@@ -210,12 +238,17 @@ impl Job {
 
 #[derive(Default)]
 pub struct Paper {
+    resolved: Option<(Frame, String, Frame)>,
     current: Option<Frame>,
     surfaces: Vec<Surface>,
     job: Option<Job>,
 }
 impl Paper {
+    pub fn invalidate_schedule(&mut self) {
+        self.resolved = None;
+    }
     pub fn reset(&mut self) {
+        self.resolved = None;
         self.surfaces.clear();
         self.current = None;
         self.job = None;
@@ -253,7 +286,45 @@ impl Paper {
         if paused {
             return (false, 250);
         }
-        let key = Frame::now(cfg.style, coords);
+        let mut key = Frame::now(cfg.style, coords);
+        if cfg.style == 10 {
+            let Some(pos) = coords else {
+                let changed = self.current.is_some();
+                self.reset();
+                return (changed, 250);
+            };
+            if let Some((_, _, cached)) = self
+                .resolved
+                .as_ref()
+                .filter(|(k, id, _)| *k == key && id == &cfg.imported)
+            {
+                key = *cached;
+            } else {
+                let Ok(a) = imported::folder(&cfg.imported).and_then(|d| imported::read(&d)) else {
+                    let changed = self.current.is_some();
+                    self.reset();
+                    return (changed, 1000);
+                };
+                let utc = chrono::Utc::now();
+                let minute = if a.custom.is_empty() {
+                    0
+                } else {
+                    let Some((_, _, zone)) = weather::location(cfg.city.trim()) else {
+                        return (false, 1000);
+                    };
+                    let local = utc.with_timezone(&zone);
+                    local.hour() * 60 + local.minute()
+                };
+                let i = a.at_minute(&imported::Sky::at(utc, pos), minute);
+                let resolved = Frame {
+                    asset: Some((u128::from_str_radix(&cfg.imported, 16).unwrap(), i)),
+                    minute: 0,
+                    ..key
+                };
+                self.resolved = Some((key, cfg.imported.clone(), resolved));
+                key = resolved;
+            }
+        }
         if self.current == Some(key) {
             return (false, 250);
         }

@@ -9,13 +9,18 @@ use crate::{Result, fsutil};
 pub struct Wallpaper {
     /// Zero follows Windows. 1–6 are static, 7–9 follow local sunrise and sunset.
     pub style: u8,
+    pub imported: String,
     /// Existing key now enables the shared city for daylight and weather.
     pub weather: bool,
     pub city: String,
 }
 impl Wallpaper {
     pub fn valid(&self) -> bool {
-        self.style <= 9
+        (self.style <= 9
+            || (self.style == 10
+                && self.weather
+                && self.imported.len() == 32
+                && self.imported.bytes().all(|c| c.is_ascii_hexdigit())))
             && self.city.chars().count() <= 48
             && self
                 .city
@@ -55,7 +60,23 @@ impl Config {
     /// Missing file yields the defaults.
     pub fn load(path: &Path) -> Result<Config> {
         match std::fs::read_to_string(path) {
-            Ok(s) => Ok(serde_json::from_str(&s)?),
+            Ok(s) => {
+                let mut config: Config = serde_json::from_str(&s)?;
+                let paper = &mut config.wallpaper;
+                // A removed resource must not block unrelated settings on upgrade.
+                if paper.style == 10
+                    && (!paper.valid()
+                        || !path
+                            .with_file_name("wallpapers")
+                            .join(&paper.imported)
+                            .join("frame-1.jpg")
+                            .is_file())
+                {
+                    paper.style = 0;
+                    paper.imported.clear();
+                }
+                Ok(config)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(e.into()),
         }

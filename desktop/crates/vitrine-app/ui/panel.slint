@@ -1,7 +1,7 @@
 // Vitrine control panel — Windows 11 Fluent layout: navigation pane on the
 // left, pages on the right that cross-fade and slide when you navigate.
 
-import { Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch, TextEdit } from "std-widgets.slint";
+import { Button, Slider, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox, Spinner, Switch, TextEdit } from "std-widgets.slint";
 
 // Desktop tokens intentionally use a near-use scale; see desktop/DESIGN.md.
 export global ManagementTokens {
@@ -1645,6 +1645,26 @@ export component PanelWindow inherits Window {
     in property <string> announcement-message;
 
     callback navigated();
+    callback library(string,string);
+    in-out property <bool> manual-frames;
+    in-out property <[string]> frame-times;
+    in property <[int]> frame-order;
+    in property <[image]> frame-images;
+    in-out property <string> asset-id;
+    in-out property <string> asset-name;
+    in-out property <string> asset-info;
+    in-out property <bool> importing;
+    in-out property <bool> deleting;
+    in-out property <bool> clock-mode;
+    in-out property <string> ref-rise;
+    in-out property <string> ref-set;
+    in-out property <float> minute: -1;
+    in-out property <bool> playing;
+    in-out property <bool> follow-now: true;
+    in property <string> clock-label;
+    in property <image> day-image;
+    in property <float> rise-mark: -1;
+    in property <float> set-mark: -1;
     in property <[image]> paper-images;
     in property <[image]> paper-hours;
     in property <[string]> paper-names;
@@ -3655,6 +3675,57 @@ export component PanelWindow inherits Window {
                             Caption { text: root.paper-weather ? "Open-Meteo 按城市名查询坐标 · 地名数据 GeoNames · CC BY 4.0" : "未设置城市时，昼夜壁纸按本机时间 06:00 日出、18:00 日落。"; }
                         }
                     }
+                    HorizontalLayout {
+                        height: 34px; spacing: 8px;
+                        SectionTitle { text: "本地动态壁纸"; vertical-alignment: center; }
+                        Rectangle {}
+                        Caption { text: "拖入 HEIC / HEIF"; vertical-alignment: center; }
+                        Button { enabled: !root.importing; text: root.importing ? "正在提取…" : "导入壁纸"; clicked => {root.library("import","");} }
+                    }
+                    if root.asset-id != "": HorizontalLayout {
+                        height: 34px; spacing: 6px;
+                        Button { text: "上一套"; clicked => {root.library("prev","");} }
+                        Button { text: root.paper-style == 10 ? "已选 · " + root.asset-info : "预览 · " + root.asset-info; primary: root.paper-style == 10; clicked => {root.paper-style=10;} }
+                        Button { text: "下一套"; clicked => {root.library("next","");} }
+                        Rectangle {}
+                        Button { text: root.deleting ? "确认删除" : "删除"; clicked => {if root.deleting {root.library("delete","");} root.deleting=!root.deleting;} }
+                    }
+                    if root.paper-style == 10: HorizontalLayout {
+                        height: 32px; spacing: 8px;
+                        Text { text: "自定义每帧时间"; font-weight: 600; vertical-alignment: center; }
+                        Switch { checked <=> root.manual-frames; }
+                        Caption { text: root.manual-frames ? "按城市当地钟点" : "跟随当地日照"; vertical-alignment:center; }
+                        Rectangle {}
+                        if root.manual-frames: Button { text:"重置时间"; clicked => {root.library("defaults","");} }
+                    }
+                    if root.paper-style == 10 && root.manual-frames: VerticalLayout {
+                        spacing: 6px;
+                        Caption { text: "填写每帧开始时间，持续到下一帧。最后一帧跨夜。点保存资料生效。"; }
+                        for row in ceil(root.frame-order.length / 2): HorizontalLayout {
+                            height: 44px; spacing:12px;
+                            for col in 2: HorizontalLayout {
+                                property <int> slot: row*2+col;
+                                property <int> idx: root.frame-order[self.slot];
+                                horizontal-stretch:1; preferred-width: 190px; spacing: 6px;
+                                if self.slot < root.frame-order.length: Image { source: root.frame-images[parent.idx]; width:64px; image-fit:contain; }
+                                if self.slot < root.frame-order.length: Caption { text: "第 " + (parent.idx+1) + " 帧"; vertical-alignment:center; }
+                                if self.slot < root.frame-order.length: LineEdit {
+                                    width: 74px; placeholder-text:"HH:MM"; text: root.frame-times[parent.idx];
+                                    edited(t) => {root.frame-times[parent.idx]=t;}
+                                }
+                                Rectangle {}
+                            }
+                        }
+                    }
+                    if root.paper-style == 10 && root.clock-mode && !root.manual-frames: Caption { text: "按当地日照拉伸时间轴。默认参考时段为 06:00–18:00，非文件原始日照。"; }
+                    if root.paper-style == 10: HorizontalLayout {
+                        height: 32px; spacing: 6px;
+                        LineEdit { text <=> root.asset-name; placeholder-text:"壁纸名称"; }
+                        if root.clock-mode && !root.manual-frames: Caption { text:"参考昼间（自定）"; vertical-alignment:center; }
+                        if root.clock-mode && !root.manual-frames: LineEdit { width:68px; text <=> root.ref-rise; }
+                        if root.clock-mode && !root.manual-frames: LineEdit { width:68px; text <=> root.ref-set; }
+                        Button { text:"保存资料"; clicked => {root.library("edit","");} }
+                    }
                     for row in [2,0,1]: VerticalLayout {
                         spacing: 6px;
                         SectionTitle { text: row == 2 ? "昼夜 · 跟随日出日落" : row == 0 ? "山水" : "渐变"; height: 24px; }
@@ -3700,13 +3771,27 @@ export component PanelWindow inherits Window {
                                 }
                             }
                         }
-                        if row == 2 && root.paper-style >= 7 && root.paper-style <= 9: VerticalLayout {
+                        if row == 2 && root.paper-style >= 7: VerticalLayout {
                             spacing: 6px;
                             HorizontalLayout {
                                 height: 26px;
-                                Text { text: root.paper-names[root.paper-style - 1] + " · 一日光影"; font-weight: 600; vertical-alignment: center; }
+                                Text { text: "一日光影"; font-weight: 600; vertical-alignment: center; }
                                 Rectangle {}
-                                Caption { text: "示例每两小时一帧，桌面按分钟渐变"; vertical-alignment: center; }
+                                Caption { text: root.clock-label; vertical-alignment: center; }
+                            }
+                            Image { height: 184px; source: root.day-image; image-fit: contain; }
+                            HorizontalLayout {
+                                height: 34px; spacing: 8px;
+                                Button { text:root.playing?"暂停":"播放"; clicked => {root.follow-now=false; root.playing=!root.playing;} }
+                                VerticalLayout {
+                                    Rectangle { height: 6px;
+                                        for mark in [root.rise-mark,root.set-mark]: Rectangle {
+                                            visible: mark >= 0; x: 8px + (parent.width - 16px) * mark / 1440; width: 3px; background: ManagementTokens.orange;
+                                        }
+                                    }
+                                    Slider { minimum: 0; maximum: 1439; value: max(0,root.minute); changed(v) => {root.follow-now=false; root.playing=false; root.minute=v;} }
+                                }
+                                Button { text:"现在"; clicked => {root.follow-now=true; root.playing=false;root.minute=-1;} }
                             }
                             for band in 2: HorizontalLayout {
                                 spacing: 6px;
@@ -3718,7 +3803,7 @@ export component PanelWindow inherits Window {
                                         preferred-width: 56px;
                                         clip: true; border-radius: 6px;
                                         Image { width: parent.width; height: parent.height;
-                                            source: root.paper-hours[(root.paper-style - 7) * 12 + band * 6 + col]; image-fit: cover; }
+                                            source: root.paper-hours[band * 6 + col]; image-fit: cover; }
                                     }
                                     Caption {
                                         height: 20px; horizontal-alignment: center;

@@ -37,6 +37,7 @@ mod thumbnails;
 mod course;
 #[allow(dead_code)]
 mod teaching;
+mod wallpapers;
 struct State {
     #[allow(dead_code)]
     course: course::Draft,
@@ -418,7 +419,8 @@ fn init_paper(ui: &PanelWindow, cfg: &Config) {
         .collect::<Vec<_>>();
     ui.set_paper_hours(ModelRc::new(VecModel::from(times)));
     let p = &cfg.wallpaper;
-    ui.set_paper_style(p.style.min(9) as i32);
+    ui.set_paper_style(p.style.min(10) as i32);
+    wallpapers::select(ui, &p.imported, 0);
     ui.set_paper_city(s(p.city.as_str()));
     ui.set_paper_weather(p.weather);
     paper_status(ui, cfg);
@@ -427,6 +429,13 @@ fn paper_status(ui: &PanelWindow, cfg: &Config) {
     let p = &cfg.wallpaper;
     let mut info = if p.style == 0 || !p.valid() {
         "当前沿用系统壁纸".to_owned()
+    } else if p.style == 10 {
+        format!(
+            "当前使用 {}",
+            crate::paper::imported::folder(&p.imported)
+                .and_then(|d| crate::paper::imported::read(&d))
+                .map_or("本地壁纸不可用".into(), |a| a.name)
+        )
     } else {
         let style = crate::paper::landscape::NAMES[p.style as usize - 1];
         format!("当前使用 {style}")
@@ -2099,14 +2108,36 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         }};
     }
 
+    ui.on_library(with!(|ui,
+                         _st,
+                         action: SharedString,
+                         path: SharedString| {
+        wallpapers::action(&ui, action.as_str(), path.as_str());
+    }));
+    let _timeline = wallpapers::install(&ui);
     ui.on_save_paper(with!(|ui, st, index: i32| {
         let mut config = st.config.clone();
         let p = &mut config.wallpaper;
-        p.style = index.clamp(0, 9) as u8;
+        p.style = index.clamp(0, 10) as u8;
+        p.imported = if p.style == 10 {
+            ui.get_asset_id().to_string()
+        } else {
+            String::new()
+        };
         p.city = ui.get_paper_city().trim().to_string();
         p.weather = ui.get_paper_weather();
+        if p.style == 10 && !p.weather {
+            ui.set_status(s("请开启所在城市并填写城市名"));
+            return;
+        }
         if !p.valid() {
             ui.set_status(s("请输入城市名，例如杭州。"));
+            return;
+        }
+        if p.style == 10
+            && let Err(e) = wallpapers::save_details(&ui)
+        {
+            ui.set_status(s(e));
             return;
         }
         match crate::security::mutate(crate::security::Op::SaveConfig(config.clone())) {

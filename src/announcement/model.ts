@@ -71,12 +71,13 @@ export function formatShortDate(iso: string): string {
   return `${Number(m[2])}月${Number(m[3])}日`;
 }
 
-type NoticeLine = {
+export type NoticeLine = {
   kind: "title" | "body" | "meta";
   text: string;
   size: number;
   before: number;
   highlight: boolean;
+  first: boolean;
 };
 
 // Pack complete notices first. Only a notice taller than the entire available
@@ -110,7 +111,7 @@ export function announcementPages(items: AnnouncementItem[], width: number, heig
             }
           }
           for (const part of parts) {
-            lines.push({ kind, size, before, text: part, highlight: !!prefix });
+            lines.push({ first: !lines.length, kind, size, before, text: part, highlight: !!prefix });
             before = 0;
           }
         }
@@ -147,4 +148,27 @@ export function announcementPages(items: AnnouncementItem[], width: number, heig
   if (!expiry || compact.length <= 1) return compact;
   const contentOnly = layout(false, false);
   return contentOnly.length < compact.length ? contentOnly : compact;
+}
+
+// Each native track holds at most two viewports. Adjacent tracks share the
+// visible lines at their boundary, even when the cut falls inside a line.
+export function noticeTracks(pages: NoticeLine[][], height: number) {
+  if (height <= 0 || pages.length < 2) return [];
+  let total = 0;
+  const lines = pages.flat().map(line => {
+    const top = total;
+    const before = top && line.first ? tokens.space.small : line.before;
+    total += before + Math.ceil(line.size * tokens.lineHeight);
+    return { ...line, before, top, bottom: total };
+  });
+  const tracks = [];
+  let first = 0, last = 0;
+  for (let y = 0; y < total - height; y += height) {
+    const distance = Math.min(height, total - height - y);
+    while (lines[first].bottom <= y) first++;
+    while (last < lines.length && lines[last].top < y + distance + height) last++;
+    tracks.push({ lines: lines.slice(first, last), offset: y - lines[first].top,
+      height: lines[last - 1].bottom - lines[first].top, distance });
+  }
+  return tracks;
 }

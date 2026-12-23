@@ -1,7 +1,7 @@
 {
   "id": "dev.classwidget.teaching",
   "name": "ClassWidget 教学组件",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "author": "ClassWidget",
   "description": "面向教室大屏的统一教学组件套件：教学周历、倒计时、课程表、值日、考勤、班级公告、翻页时钟、快捷方式与天气",
   "minEngine": "2.0.0",

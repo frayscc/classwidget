@@ -590,6 +590,7 @@ impl Runtime {
     fn reload(&mut self) {
         self.end_registration();
         self.config = Config::load(&paths::config_path()).unwrap_or_default();
+        self.paper.invalidate_schedule();
         let before = crate::i18n::language();
         crate::i18n::init(self.config.language.as_deref());
         let relaunch = before != crate::i18n::language();
@@ -2403,7 +2404,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.11.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.11.2\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,

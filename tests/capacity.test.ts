@@ -66,3 +66,25 @@ test("all short notices share one tall card in pinned/important/normal order. Lo
  assert.equal(h.timers.size,0);
  assert.deepEqual(h.errors,[]);
 });
+
+test("overflow notices scroll below a fixed heading and stop on resize", async () => {
+ const items = Array.from({length: 4}, (_,i) => ({title:"公告编号"+i,body:"请及时查收"}));
+ const h = await hostInstance(bundle("announcement"),{_teaching:{items}},{width:277,height:180});
+ assert.equal(h.timers.size,1);
+ assert.match(h.text(),/4条/);
+ assert.ok(h.styles().some(s => /^transform .*ms linear$/.test(String(s.transition))));
+ await h.tick(Date.now()+3000);
+ assert.ok(h.styles().some(s => String(s.transform).includes("translate(0px, -")));
+ let last = false, loop = false;
+ for (let i=0; i<14; i++) {
+   await h.tick(Date.now()+30000*(i+1));
+   assert.equal(h.timers.size,1);
+   if (h.text().includes("公告编号3")) last = true;
+   if (last && h.text().includes("公告编号0")) { loop = true; break; }
+ }
+ assert.ok(loop);
+ await h.event("resize",{width:277,height:914});
+ assert.equal(h.timers.size,0);
+ assert.match(h.text(),/公告编号3/);
+ assert.deepEqual(h.errors,[]);
+});

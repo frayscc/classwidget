@@ -116,7 +116,7 @@ pub(crate) struct Plan {
     source: String,
     pub(crate) token: [u8; 32],
 }
-const UPGRADE_COPY: &str = "layout.json.before-0.11.1.bak";
+const UPGRADE_COPY: &str = "layout.json.before-0.11.2.bak";
 
 /// Called by the authority before any upgrade work on the first authenticated unlock.
 /// The original is never opened for writing. Existing snapshots are never replaced.
