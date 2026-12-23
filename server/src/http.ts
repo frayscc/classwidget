@@ -5,6 +5,7 @@ import type {IncomingMessage,ServerResponse,OutgoingHttpHeaders} from "node:http
 import {Runtime} from "./runtime.js";
 import {digest} from "../../contracts/phase10/campus.mjs";
 import type {Scope} from "./campus-state.js";
+import {serveDesktopUpdate} from "./desktop-update.js";
 
 class RequestFailure extends Error {
   constructor(readonly status:number, readonly code:string, readonly reason:string) {super(reason);}
@@ -103,6 +104,9 @@ export class CampusController {
     try {
       const setup=req.url?.split("?")[0]==="/api/v1/installation";
       if (!setup && !this.runtime.initialized) return sendError(res,503,"SETUP_REQUIRED","SETUP_REQUIRED");
+      if (req.url?.startsWith("/api/v1/desktop-updates/")) {
+        return await serveDesktopUpdate(req,res,this.runtime.config.dataDir);
+      }
       const limit=setup?4096:1_000_000;
       const chunks:Buffer[]=[];
       let size=0;

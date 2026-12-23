@@ -1,6 +1,6 @@
 services:
   classwidget:
-    image: frayscc/classwidget:0.9.0
+    image: frayscc/classwidget:0.10.2
     restart: unless-stopped
     init: true
     read_only: true

@@ -29,6 +29,7 @@ slint::include_modules!();
 
 mod accents;
 mod campus;
+mod desktop_update;
 mod shortcuts;
 mod thumbnails;
 // The old editors are retained for compatibility tests only.
@@ -2115,6 +2116,9 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
     ui.on_campus_link(with!(|ui, st, guard: SharedString, id: SharedString| {
         campus::link(&ui, st, guard.as_str(), id.as_str());
     }));
+    ui.on_desktop_update(with!(|ui, _st, action: SharedString| {
+        desktop_update::action(&ui, action.as_str());
+    }));
     ui.on_campus_action(with!(|ui, st, action: SharedString| {
         campus::action(&ui, st, action.as_str());
     }));
@@ -2432,6 +2436,7 @@ pub fn run(instance: Option<String>, page: Option<String>) -> Result<(), String>
         with!(@poll |poll_ui, st| {
             if poll_ui.get_page()==18 && st.config.wallpaper.weather { paper_status(&poll_ui,&st.config); }
             campus::poll(&poll_ui,st);
+            if poll_ui.get_page()==3 { desktop_update::action(&poll_ui,"status"); }
             thumbnails::poll(&poll_ui, st, false);
             if layout_stamp() != st.layout_stamp {
                 st.reload_layout();

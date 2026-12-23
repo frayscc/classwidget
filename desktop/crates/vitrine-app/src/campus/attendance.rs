@@ -298,7 +298,7 @@ impl Campus {
             return;
         };
         let _ = crate::security::campus_authorize(epoch, || {
-            let mut s = self.state();
+            let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
             if s.attendance_target()?
                 .is_some_and(|t| roster.matches(Some(epoch), &t))
             {
@@ -310,17 +310,17 @@ impl Campus {
 }
 
 pub fn preview_name(target: &Target, epoch: u64, number: &str) -> Option<String> {
-    if number.is_empty() || crate::security::epoch() != Some(epoch) {
+    if number.is_empty() || crate::security::ui_epoch().ok().flatten() != Some(epoch) {
         return None;
     }
-    let mut s = service().ok()?.state();
+    let mut s = service().ok()?.ui_state()?;
     s.retain_preview(Some(epoch));
     s.roster.as_ref()?.name(epoch, target, number)
 }
 
 pub fn input() -> Result<Option<(Target, Slot)>, String> {
     let Ok(c) = service() else { return Ok(None) };
-    let s = c.state();
+    let s = c.ui_state().ok_or("同步中，请稍后重试")?;
     let Some(target) = s.attendance_target()? else {
         return Ok(None);
     };
@@ -384,7 +384,7 @@ impl Campus {
             "date":target.date,"rosterRevision":target.roster_revision,"attendanceRevision":target.attendance_revision,
             "number":number,"period":period,"status":status});
         let api = crate::security::campus_authorize(epoch, || {
-            let mut s = self.state();
+            let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
             if !allowed() || s.attendance_target()?.as_ref() != Some(&target) {
                 return Err("考勤已变化".into());
             }

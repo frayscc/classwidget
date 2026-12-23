@@ -16,7 +16,7 @@ function Announcement() {
   const width = () => contentWidth(size().width, pad());
   const tall = () => size().height >= 260 && width() >= 185;
   const tiny = () => width() < 120 && size().height < 180;
-  const heading = () => tall() ? tokens.type.body : tokens.type.caption;
+  const heading = () => tall() ? tokens.type.compactTitle : width() >= 165 ? tokens.type.body : tokens.type.label;
   const gap = () => tall() ? tokens.space.small : tokens.space.tight;
   const items = createMemo(() => resolveAnnouncements(s(), Boolean(s().pinnedOnly)), undefined, {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),

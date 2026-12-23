@@ -1,21 +1,22 @@
-name: ClassWidget single-container 0.9.0
+name: ClassWidget single-container 0.10.2
 on:
   push:
-    branches: [codex/server-0-9-0]
+    branches: [main]
+    paths: ['.github/workflows/classwidget-single-pilot.yml']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: classwidget-server-0-9-0
+  group: classwidget-server-0-10-2
   cancel-in-progress: false
 
 jobs:
   image:
-    if: github.repository == 'frayscc/classwidget' && github.ref == 'refs/heads/codex/server-0-9-0' && (github.event_name == 'workflow_dispatch' || github.event.created)
+    if: github.repository == 'frayscc/classwidget' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      IMAGE: frayscc/classwidget:0.9.0
+      IMAGE: frayscc/classwidget:0.10.2
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -23,10 +24,10 @@ jobs:
       - name: Require a fresh tag
         run: |
           set -euo pipefail
-          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' https://hub.docker.com/v2/repositories/frayscc/classwidget/tags/0.9.0/)
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' https://hub.docker.com/v2/repositories/frayscc/classwidget/tags/0.10.2/)
           test "$status" = 404
       - name: Build application and Studio
-        run: docker buildx build --load --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" --label org.opencontainers.image.version=0.9.0 --platform linux/amd64 -f deploy/single/Dockerfile -t "$IMAGE" .
+        run: docker buildx build --load --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" --label org.opencontainers.image.version=0.10.2 --platform linux/amd64 -f deploy/single/Dockerfile -t "$IMAGE" .
       - name: Check SQLite and packaged assets
         run: |
           set -euo pipefail
@@ -34,7 +35,7 @@ jobs:
             -e CW_SCHOOL_ID=ci -e CW_SCHOOL_NAME=CI -e CW_SETUP_TOKEN="$(openssl rand -hex 32)" \
             -e CW_ORIGIN=https://studio.example.invalid -e CW_PROXY=npm "$IMAGE")
           trap 'docker rm -f "$container" >/dev/null' EXIT
-          docker exec "$container" sh -ec 'test -s /app/studio/index.html && test ! -e dist/tts.js && test ! -e /app/factory/tts && test ! -e /app/import-distill.sh && ! command -v ffmpeg && test ! -e node_modules/pg && test ! -e dist/main.js.map'
+          docker exec "$container" sh -ec 'test -s /app/studio/index.html && test -s dist/desktop-update.js && test -s dist/events.js && test ! -e dist/tts.js && test ! -e /app/factory/tts && test ! -e /app/import-distill.sh && ! command -v ffmpeg && test ! -e node_modules/pg && test ! -e dist/main.js.map'
           for i in {1..25}; do
             if docker exec "$container" node -e "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
               docker exec "$container" test -s /app/data/classwidget.db
@@ -43,7 +44,7 @@ jobs:
             sleep 1
           done
           exit 1
-      - name: Push Docker Hub 0.9.0
+      - name: Push Docker Hub 0.10.2
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |

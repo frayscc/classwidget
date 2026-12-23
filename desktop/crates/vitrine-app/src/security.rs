@@ -313,11 +313,14 @@ fn dispatch_with_activity(
         crate::runtime::notify_reload();
         return Ok(value);
     }
-    let _transaction = transaction();
-    let mut a = authority.lock().map_err(|_| "权限服务不可用")?;
     if matches!(op, Op::Status) {
+        // Only the authority is needed for this read. In particular a panel
+        // responding to a host message must not wait on its caller's transaction.
+        let mut a = authority.lock().map_err(|_| "权限服务不可用")?;
         return Ok(status(&mut a));
     }
+    let _transaction = transaction();
+    let mut a = authority.lock().map_err(|_| "权限服务不可用")?;
     let Authority {
         manager,
         credential,
@@ -508,7 +511,13 @@ pub fn request(op: Op, session: Option<u64>) -> Result<Value, String> {
     let addr = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, endpoint.port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(1))
         .map_err(|_| "请先启动 ClassWidget Desktop")?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let timeout = match &op {
+        Op::Status | Op::Campus(crate::campus::Command::Status) => Duration::from_secs(2),
+        _ => Duration::from_secs(30),
+    };
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|_| "本机通信不可用")?;
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     send(
         &mut stream,
@@ -518,8 +527,13 @@ pub fn request(op: Op, session: Option<u64>) -> Result<Value, String> {
             op,
         },
     )?;
-    let response: Value =
-        serde_json::from_slice(&receive(&mut stream)?).map_err(|_| "权限响应无效")?;
+    let response: Value = serde_json::from_slice(&receive(&mut stream).inspect_err(|_| {
+        log::warn!(
+            "local IPC response unavailable (budget {}s)",
+            timeout.as_secs()
+        );
+    })?)
+    .map_err(|_| "权限响应无效")?;
     if let Some(e) = response.get("error").and_then(Value::as_str) {
         return Err(e.into());
     }
@@ -627,7 +641,7 @@ pub(crate) fn install_official_suite(epoch: u64) -> Result<(), String> {
         m.authorize(Session::from_id(epoch)).map_err(error)?;
         a.data_dir.join("packages")
     };
-    let bytes = include_bytes!("../../../../teaching-0.10.0.vitrine");
+    let bytes = include_bytes!("../../../../teaching-0.10.2.vitrine");
     let prepared = package::prepare_reader(std::io::Cursor::new(bytes.as_slice()), &dir)
         .map_err(|e| e.to_string())?;
     commit_install(authority, Some(epoch), prepared, false).map(|_| ())
@@ -653,6 +667,18 @@ pub fn epoch() -> Option<u64> {
         .and_then(|mut a| a.manager.as_mut().and_then(|m| m.current_session()))
         .map(Session::id)
 }
+/// Read-only UI sampling. Contention grants no rights, but must not simulate
+/// a lock/unlock cycle (which would reinstall packages and reload the layout).
+pub fn ui_epoch() -> Result<Option<u64>, ()> {
+    let Some(auth) = AUTHORITY.get() else {
+        return Ok(None);
+    };
+    let mut a = auth.try_lock().map_err(|_| ())?;
+    Ok(a.manager
+        .as_mut()
+        .and_then(|m| m.current_session())
+        .map(Session::id))
+}
 pub fn show_dialog(change: bool) {
     if let Ok(exe) = std::env::current_exe() {
         let mut cmd = std::process::Command::new(exe);
@@ -660,7 +686,15 @@ pub fn show_dialog(change: bool) {
         if change {
             cmd.arg("--change-password");
         }
-        let _ = cmd.spawn();
+        match cmd.spawn() {
+            Ok(child) => log::info!("local security dialog launched pid={}", child.id()),
+            Err(e) => {
+                log::error!("security dialog spawn failed: {:?}", e.kind());
+                crate::liveness::dialog_error();
+            }
+        }
+    } else {
+        crate::liveness::dialog_error();
     }
 }
 
@@ -725,6 +759,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn password_dialog_status_is_independent_of_native_transaction() {
+        let (_sandbox, auth, _) = fixture();
+        let transaction = transaction();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker =
+            std::thread::spawn(move || tx.send(dispatch(&auth, None, Op::Status)).unwrap());
+        let response = rx.recv_timeout(Duration::from_secs(1));
+        drop(transaction);
+        assert_eq!(response.unwrap().unwrap()["unlocked"], false);
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn layout_recovery_obeys_classroom_lock_and_retains_original() {
         let (sandbox, auth, password) = fixture();
         let path = sandbox.0.join("layout.json");
@@ -748,12 +795,43 @@ mod tests {
     fn upgrade_preserves_layout_bytes_and_never_restores_over_live_edits() {
         let (sandbox, auth, password) = fixture();
         let path = sandbox.0.join("layout.json");
-        let snapshot = sandbox.0.join("layout.json.before-0.10.1.bak");
+        let snapshot = sandbox.0.join("layout.json.before-0.10.2.bak");
         let raw = if let Some(source) = std::env::var_os("CW_TEST_UPGRADE_LAYOUT") {
             std::fs::read(source).unwrap()
         } else {
-            br#"{"instances":[{"id":"unique","package":"dev.classwidget.teaching","widget":"countdown","monitor":"primary","x":5,"y":3,"w":4,"h":2,"settings":{"theme":"dark","color":"blue"}}]}"#.to_vec()
+            let instances: Vec<_> = [
+                "school-calendar",
+                "countdown",
+                "countdown",
+                "schedule",
+                "duty",
+                "announcement",
+                "attendance",
+                "shortcuts",
+                "shortcuts",
+                "flip-clock",
+                "weather",
+            ]
+            .iter()
+            .enumerate()
+            .map(|(index, widget)| {
+                json!({
+                    "id": format!("fixture{index}"), "package":"dev.classwidget.teaching",
+                    "widget":widget,"monitor":"primary","x":index%5*4,"y":index/5*3,
+                    "w":4,"h":2,"settings":{"theme":"dark","color":"blue","instance":index}
+                })
+            })
+            .collect();
+            serde_json::to_vec_pretty(&json!({"instances":instances})).unwrap()
         };
+        let protected = [
+            "layout.json.before-0.10.1.bak",
+            "settings.json",
+            "campus-device.bin",
+        ];
+        for name in protected {
+            std::fs::write(sandbox.0.join(name), name.as_bytes()).unwrap();
+        }
         std::fs::write(&path, &raw).unwrap();
         let layout = Layout::load(&path).unwrap();
         assert!(!layout.instances.is_empty());
@@ -763,6 +841,12 @@ mod tests {
             dispatch(&auth, None, Op::Unlock(password.clone())).unwrap()["session"].as_u64();
         assert!(std::fs::read(&path).unwrap() == raw);
         assert!(std::fs::read(&snapshot).unwrap() == raw);
+        for name in protected {
+            assert_eq!(
+                std::fs::read(sandbox.0.join(name)).unwrap(),
+                name.as_bytes()
+            );
+        }
         let mut edited = layout.clone();
         edited.instances[0].x += 1;
         dispatch(&auth, session, Op::SaveLayout(edited)).unwrap();

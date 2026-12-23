@@ -46,6 +46,7 @@ use crate::edit::EditMode;
 use crate::grid::Geometry;
 use crate::i18n::t;
 use crate::instance::{Effect, WidgetInstance};
+use crate::liveness::{Stage, mark};
 use crate::shellapi::{self, Item, Tray};
 
 pub const HOST_CLASS: PCWSTR = w!("ClassWidgetDesktopHost");
@@ -103,6 +104,7 @@ pub enum HostMsg {
     TaskbarCreated,
     DisplayChanged,
     Reload,
+    Activate,
     CommandRequest(u32, Option<u64>),
     SessionLocked(bool),
     DisplayOn(bool),
@@ -894,7 +896,7 @@ impl Runtime {
     }
 
     pub(crate) fn update_routing(&self) {
-        let unlocked = crate::security::is_unlocked();
+        let unlocked = crate::security::ui_epoch().ok().flatten().is_some();
         if let Ok(mut r) = self.routing.write() {
             r.targets = self
                 .widgets
@@ -964,13 +966,15 @@ impl Runtime {
 
     /// Handles queued work, runs scripts and paints. Returns how long the loop may sleep.
     fn tick(&mut self) -> u32 {
-        let epoch = crate::security::epoch();
+        mark(Stage::Authority);
+        let sampled = crate::security::ui_epoch();
+        let epoch = sampled.ok().flatten();
         if self.roll_call.as_ref().is_some_and(|r| {
             Some(r.epoch) != epoch || self.edit.is_some() || self.locked || !r.valid_context()
         }) {
             self.end_registration();
         }
-        if epoch != self.admin_epoch {
+        if sampled.is_ok() && epoch != self.admin_epoch {
             if let Ok(campus) = crate::campus::service() {
                 campus.invalidate_management(epoch);
             }
@@ -989,10 +993,11 @@ impl Runtime {
                 }
             }
         }
-        if !crate::security::is_unlocked() {
+        if matches!(sampled, Ok(None)) {
             self.cancel_admin_edit();
         }
         self.update_routing();
+        mark(Stage::Input);
         while let Some(msg) = INBOX.with_borrow_mut(|q| q.pop_front()) {
             EDITING.store(self.edit.is_some(), std::sync::atomic::Ordering::Relaxed);
             self.handle(msg);
@@ -1002,7 +1007,13 @@ impl Runtime {
         }
         let mut plan_changed = false;
         EDITING.store(self.edit.is_some(), std::sync::atomic::Ordering::Relaxed);
-        while let Ok(ev) = self.rx.try_recv() {
+        // Yield to Win32 input even during bursts of widget completions.
+        let mut remaining = 64;
+        while remaining > 0 {
+            let Ok(ev) = self.rx.try_recv() else {
+                break;
+            };
+            remaining -= 1;
             match ev {
                 Event::FileTransfer(job) => job.submit(self),
                 Event::Fetch { instance, payload } => {
@@ -1051,6 +1062,7 @@ impl Runtime {
         }
 
         let campus = crate::campus::service().ok();
+        mark(Stage::Campus);
         let thumbnail_request = thumbnails::take();
         let presentation = campus.map(|c| c.presentation()).unwrap_or_default();
         if self.roll_call.as_ref().is_some_and(|e| {
@@ -1082,6 +1094,7 @@ impl Runtime {
         } else {
             ""
         };
+        mark(Stage::Wallpaper);
         let coords = self.weather.poll(city, paused, weather_card);
         let (paper_changed, mut timeout) = self.paper.tick(
             &self.config.wallpaper,
@@ -1097,6 +1110,7 @@ impl Runtime {
         if paper_changed {
             self.refresh_wallpapers(true);
         }
+        mark(Stage::Paint);
         let host_id = self.host.0 as isize;
         let now_i = Instant::now();
         self.dying.retain_mut(|(live, deadline)| {
@@ -1479,6 +1493,7 @@ impl Runtime {
             }
         }
         if let Some(campus) = campus {
+            mark(Stage::Receipt);
             campus.applied_instances(
                 timetable_instances,
                 calendar_instances,
@@ -1524,7 +1539,7 @@ impl Runtime {
             self.queue_sheet_previews();
         }
         shortcut_drop::poll(self, &mut timeout);
-        timeout
+        if remaining == 0 { 0 } else { timeout }
     }
 
     /// Hands the sizes the edit sheet shows to the preview renderer, newest
@@ -1683,6 +1698,12 @@ impl Runtime {
                 SetTimer(Some(self.host), TIMER_RELAYOUT, 300, None);
             },
             HostMsg::Reload => self.reload(),
+            HostMsg::Activate => {
+                log::info!("desktop activation received");
+                if !self.locked {
+                    crate::open_panel(None);
+                }
+            }
             HostMsg::CommandRequest(cmd, epoch) => {
                 if matches!(cmd, 90..=92) || (epoch.is_some() && epoch == crate::security::epoch())
                 {
@@ -2140,7 +2161,8 @@ impl Runtime {
             self.user_paused,
             shellapi::autostart_enabled(),
         );
-        if crate::security::is_unlocked() {
+        let menu_epoch = crate::security::ui_epoch().ok().flatten();
+        if menu_epoch.is_some() {
             if self.edit.is_none() && !self.user_paused {
                 let has_duty = self.duty_card().is_some() && crate::campus::card_available();
                 let has_att = self.attendance_card(false).is_some()
@@ -2216,8 +2238,9 @@ impl Runtime {
             );
         }
         let anchor = crate::flyout::Anchor::Above(pt);
-        let menu_epoch = crate::security::epoch();
+        mark(Stage::Idle);
         let cmd = crate::flyout::show(&self.gpu, &self.dc, self.hinst, anchor, &items, &menu_decor);
+        mark(Stage::Input);
         // Tray clicks that arrived while the menu was open (the shell's own
         // follow-up notifications, or a click on the icon that closed it) must
         // not reopen it on top of whatever the command opens.
@@ -2304,12 +2327,20 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.10.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.10.2\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,
                 );
             });
+            return;
+        }
+        // Never hold the mutation transaction across a synchronous message
+        // to another UI thread. Opening a panel performs its own session check.
+        if matches!(MenuCommand::decode(cmd), MenuCommand::Panel) {
+            if crate::security::activity() {
+                crate::open_panel(instance.as_deref());
+            }
             return;
         }
         let _transaction = crate::security::transaction();
@@ -2341,7 +2372,7 @@ impl Runtime {
             MenuCommand::Folder => shellapi::open(&paths::data_dir().to_string_lossy()),
             MenuCommand::Site => crate::open_panel_page("store"),
             MenuCommand::Gallery => self.open_gallery(),
-            MenuCommand::Panel => crate::open_panel(instance.as_deref()),
+            MenuCommand::Panel => unreachable!("handled outside mutation guard"),
             MenuCommand::Remove => {
                 if let Some(id) = instance {
                     self.remove_instance(&id);
@@ -3230,6 +3261,10 @@ unsafe extern "system" fn host_proc(
         return LRESULT(0);
     }
     if msg != 0 && msg == reload {
+        if wparam.0 == crate::liveness::ACTIVATE {
+            push(HostMsg::Activate);
+            return LRESULT(crate::liveness::ACTIVATE as isize);
+        }
         push(HostMsg::Reload);
         return LRESULT(0);
     }
@@ -3402,8 +3437,10 @@ pub fn run() -> Result<(), String> {
         SetTimer(Some(host), TIMER_DEV, 700, None);
         RUNTIME.with_borrow_mut(|r| *r = Some(rt));
 
+        crate::liveness::observe();
         let mut msg = MSG::default();
         'outer: loop {
+            mark(Stage::Messages);
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
                     break 'outer;
@@ -3411,13 +3448,20 @@ pub fn run() -> Result<(), String> {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            let timeout = RUNTIME.with_borrow_mut(|rt| rt.as_mut().map(|r| r.tick()).unwrap_or(0));
+            let (timeout, quit) = RUNTIME
+                .with_borrow_mut(|rt| rt.as_mut().map(|r| (r.tick(), r.quit)).unwrap_or((0, true)));
+            if quit {
+                break;
+            }
             if INBOX.with_borrow(|q| !q.is_empty()) {
                 continue;
             }
+            mark(Stage::Idle);
             MsgWaitForMultipleObjectsEx(None, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }
 
+        mark(Stage::Shutdown);
+        log::info!("desktop exiting, releasing windows and COM");
         // Release windows and COM objects while COM is still initialized.
         RUNTIME.with_borrow_mut(|r| {
             if let Some(mut rt) = r.take() {
@@ -3886,6 +3930,9 @@ mod tests {
         ));
         assert!(matches!(one(TASKBAR, 0, 0), HostMsg::TaskbarCreated));
         assert!(matches!(one(RELOAD, 0, 0), HostMsg::Reload));
+        let (ack, queued) = host(RELOAD, crate::liveness::ACTIVATE, 0);
+        assert_eq!(ack, LRESULT(crate::liveness::ACTIVATE as isize));
+        assert!(matches!(queued.as_slice(), [HostMsg::Activate]));
     }
 
     #[test]

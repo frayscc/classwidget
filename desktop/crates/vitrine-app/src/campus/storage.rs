@@ -13,7 +13,7 @@ use windows::Win32::{
     },
 };
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Stored {
     pub server: String,
     pub binding: Option<Binding>,
@@ -88,16 +88,20 @@ pub fn load(path: &Path) -> Result<Stored, String> {
 }
 
 pub fn save(path: &Path, data: &Stored) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    stage(&tmp, data)?;
+    std::fs::rename(tmp, path).map_err(|_| "无法替换联网状态".into())
+}
+
+pub(super) fn stage(tmp: &Path, data: &Stored) -> Result<(), String> {
     let bytes = Zeroizing::new(serde_json::to_vec(data).map_err(|_| "无法编码联网状态")?);
     if bytes.len() as u64 > MAX_BODY + 32 * 1024 {
         return Err("联网状态文件过大".into());
     }
     let encrypted = dpapi(&bytes, true)?;
-    let tmp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&tmp).map_err(|_| "无法保存联网状态")?;
+    let mut file = std::fs::File::create(tmp).map_err(|_| "无法保存联网状态")?;
     file.write_all(&encrypted)
         .and_then(|_| file.sync_all())
         .map_err(|_| "无法保存联网状态")?;
-    drop(file);
-    std::fs::rename(tmp, path).map_err(|_| "无法替换联网状态".into())
+    Ok(())
 }

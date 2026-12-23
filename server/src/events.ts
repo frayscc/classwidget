@@ -1,7 +1,7 @@
 import {Injectable} from "@nestjs/common";
 import type {IncomingMessage,Server} from "node:http";
 import WebSocket,{WebSocketServer} from "ws";
-import type {BrowserIdentity,DeviceIdentity,Signal} from "../../contracts/phase10/campus.mjs";
+import type {BrowserIdentity,DeviceIdentity,Engine,Signal} from "../../contracts/phase10/campus.mjs";
 import {validateEvent} from "../../contracts/phase10/validation.mjs";
 import {Runtime} from "./runtime.js";
 import {RateLimit} from "./http.js";
@@ -18,6 +18,42 @@ const send=(socket:WebSocket,message:object)=>{
   if (socket.readyState===WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
 const canManage=(role:string)=>role==="homeroom" || role==="coHomeroom";
+
+// A 4403 or a binding.revoked frame erases the classroom's local binding.
+// Only classify explicit auth failures from socketIdentity, never a failed
+// database transaction, an unavailable checkpoint or a transport exception.
+class AccessDenied extends Error {
+  constructor(readonly kind:Identity["kind"]) {super("WebSocket access denied");}
+}
+function identify(engine:Engine,req:IncomingMessage,heartbeat:boolean,previous?:Identity):Identity {
+  let current:Identity;
+  try {
+    current=engine.socketIdentity(req,heartbeat);
+  } catch(error) {
+    const failure=error as {status?:number;body?:{code?:string;reason?:string}}|undefined;
+    if (failure?.status===401 && failure.body?.code==="BINDING_REVOKED" && failure.body.reason==="BINDING_NOT_ACTIVE")
+      throw new AccessDenied("device");
+    if ((failure?.status===401 && failure.body?.code==="SESSION_EXPIRED") ||
+        (failure?.status===403 && failure.body?.code==="FORBIDDEN")) throw new AccessDenied("teacher");
+    throw error;
+  }
+  if (previous && (previous.kind==="device"
+    ? current.kind!=="device" || current.bindingId!==previous.bindingId ||
+      current.generation!==previous.generation || current.classId!==previous.classId
+    : current.kind!=="teacher" || current.teacherId!==previous.teacherId)) {
+    throw new Error("WebSocket identity changed");
+  }
+  return current;
+}
+function closeOnFailure(socket:WebSocket,sub:Subscription,error:unknown) {
+  sub.subscribed=false;
+  if (!(error instanceof AccessDenied) || error.kind!==sub.identity.kind) return socket.close(1011);
+  if (sub.identity.kind==="device") {
+    const {bindingId,generation}=sub.identity;
+    send(socket,{type:"binding.revoked",bindingId,generation});
+    socket.close(4403);
+  } else socket.close(4401);
+}
 
 @Injectable()
 export class Events {
@@ -43,9 +79,14 @@ export class Events {
         if (!this.limiter.check(req) || this.clients.size>=512) {
           socket.end("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");return;
         }
-        const identity=await this.runtime.run(engine=>engine.socketIdentity(req,true),{});
+        const identity=await this.runtime.run(engine=>identify(engine,req,true),{});
         if (!socket.destroyed) this.ws.handleUpgrade(req,socket,head,ws=>this.accept(ws,req,identity));
-      })().catch(()=>{ if (!socket.destroyed) socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); });
+      })().catch(error=>{
+        const status=error instanceof AccessDenied
+          ? (error.kind==="device"?"401 Unauthorized":"403 Forbidden")
+          : "503 Service Unavailable";
+        if (!socket.destroyed) socket.end("HTTP/1.1 "+status+"\r\nConnection: close\r\n\r\n");
+      });
     });
     this.timers=[
       setInterval(()=>this.poll(),250),
@@ -60,8 +101,8 @@ export class Events {
     socket.on("error",()=>{});
     socket.on("pong",()=>{
       sub.responded=true;
-      if (sub.identity.kind==="device") void this.runtime.run(engine=>engine.socketIdentity(req,true),{})
-        .catch(()=>socket.close(4403));
+      if (sub.identity.kind==="device") void this.runtime.run(engine=>identify(engine,req,true,sub.identity),{})
+        .catch(error=>closeOnFailure(socket,sub,error));
     });
     socket.on("message",raw=>{
       void (async()=>{
@@ -69,7 +110,7 @@ export class Events {
         try {data=JSON.parse(raw.toString());} catch {}
         if (!validateEvent("subscribe")(data)) return send(socket,{type:"subscription.error",code:"INVALID_INPUT"});
         const command=data as {classIds?:string[]};
-        const current=await this.runtime.run(engine=>engine.socketIdentity(req,true),{});
+        const current=await this.runtime.run(engine=>identify(engine,req,true,sub.identity),{});
         if (current.kind==="device") {
           if (command.classIds!==undefined) return send(socket,{type:"subscription.error",code:"FORBIDDEN"});
           send(socket,{type:"subscribed",bindingId:current.bindingId,generation:current.generation});
@@ -81,7 +122,7 @@ export class Events {
         }
         sub.identity=current;
         sub.subscribed=true;
-      })().catch(()=>socket.close(sub.identity.kind==="device"?4403:4401));
+      })().catch(error=>closeOnFailure(socket,sub,error));
     });
     socket.on("close",()=>{
       this.clients.delete(socket);
@@ -128,18 +169,21 @@ export class Events {
       const {classes}=engine.checkpoint();
       return [...this.clients].map(([socket,sub])=>{
         try {
-          const current=engine.socketIdentity(sub.req);
+          const current=identify(engine,sub.req,false,sub.identity);
           return {socket,sub,current,classes};
-        } catch {
-          return {socket,sub,current:undefined,classes};
+        } catch (error) {
+          return {socket,sub,current:undefined,classes,error};
         }
       });
-    },{});
-    for (const {socket,sub,current,classes} of deliveries) {
+    },{}).catch(error=>{
+      // No authorization snapshot. Deliver nothing, keep the outbox for
+      // retry and let clients reconnect without revoking their local keys.
+      for (const socket of this.clients.keys()) socket.close(1011);
+      throw error;
+    });
+    for (const {socket,sub,current,classes,error} of deliveries) {
       if (!current) {
-        const previous=sub.identity;
-        if (previous.kind==="device") send(socket,{type:"binding.revoked",bindingId:previous.bindingId,generation:previous.generation});
-        socket.close(previous.kind==="device"?4403:4401);
+        closeOnFailure(socket,sub,error);
         continue;
       }
       if (!sub.subscribed) continue;

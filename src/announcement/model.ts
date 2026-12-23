@@ -82,8 +82,14 @@ type NoticeLine = {
 // Pack complete notices first. Only a notice taller than the entire available
 // body can span pages. Break by measured line, never by a fixed character cap.
 export function announcementPages(items: AnnouncementItem[], width: number, height: number, badges: boolean, expiry: boolean) {
-  const layout = (large: boolean, dates: boolean) => {
-    const titleSize = large ? tokens.type.body : tokens.type.caption;
+  // Choose type from the usable space, independently of how many notices
+  // arrive. Overflow tightens spacing or paginates, never shrinks the text.
+  const standard = width >= 185 && height >= 114;
+  const wide = width >= 350 && height >= 180;
+  const titleSize = wide ? tokens.type.date : standard ? tokens.type.compactTitle
+    : width >= 120 ? tokens.type.body : tokens.type.label;
+  const bodySize = wide ? tokens.type.status : standard ? tokens.type.body : tokens.type.label;
+  const layout = (spacious: boolean, dates: boolean) => {
     const pages: NoticeLine[][] = [[]];
     let used = 0;
     const newPage = () => { pages.push([]); used = 0; };
@@ -91,22 +97,36 @@ export function announcementPages(items: AnnouncementItem[], width: number, heig
       const prefix = badges && item.pinned ? "置顶" : item.priority === "urgent" ? "紧急" : item.priority === "important" ? "重要" : "";
       const lines: NoticeLine[] = [];
       function append(text: string, kind: NoticeLine["kind"], size: number, before: number) {
-        for (const part of linesOf(text, width, size)) {
-          lines.push({ kind, size, before, text: part, highlight: !!prefix });
-          before = 0;
+        for (const paragraph of text.split(/\r\n?|\n/)) {
+          const parts = linesOf(paragraph, width, size);
+          // Avoid a final Han character or full stop occupying a row on its own.
+          // Balance only within this paragraph, preserving explicit newlines.
+          const last = parts.length - 1;
+          if (last > 0 && /^[\u3400-\u9fff。！？，；：]$/.test(parts[last])) {
+            const tail = parts[last - 1].match(/.[\u3400-\u9fff]([\u3400-\u9fff]{1,2})$/u)?.[1];
+            if (tail && textWidth(tail + parts[last], size) <= width) {
+              parts[last - 1] = parts[last - 1].slice(0, -tail.length);
+              parts[last] = tail + parts[last];
+            }
+          }
+          for (const part of parts) {
+            lines.push({ kind, size, before, text: part, highlight: !!prefix });
+            before = 0;
+          }
         }
       }
-      const first = (large ? tokens.space.section : tokens.space.small);
-      const title = (prefix ? prefix + (width < 120 ? " " : " · ") : "") + item.title;
+      const first = spacious ? tokens.space.section : tokens.space.small;
+      const separator = width < 120 ? " " : textWidth(prefix + " · " + item.title, titleSize) <= width ? " · " : "·";
+      const title = (prefix ? prefix + separator : "") + item.title;
       const body = item.body === item.title ? "" : item.body;
       const date = dates && item.endDate ? "至 " + formatShortDate(item.endDate) : "";
-      if (!large && body && !body.includes("\n") && textWidth(title + "  " + body, titleSize) <= width) {
+      if (!spacious && body && !body.includes("\n") && textWidth(title + "  " + body, titleSize) <= width) {
         append(title + "  " + body, "title", titleSize, first);
       } else {
         append(title, "title", titleSize, first);
-        if (body) append(body, "body", tokens.type.caption, large ? tokens.space.tight : 0);
+        if (body) append(body, "body", bodySize, spacious ? tokens.space.tight : 0);
       }
-      if (date) append(date, "meta", tokens.type.caption, large ? tokens.space.tight : 0);
+      if (date) append(date, "meta", tokens.type.caption, spacious ? tokens.space.tight : 0);
       const lineHeight = (line: NoticeLine) => Math.ceil(line.size * tokens.lineHeight);
       const full = lines.reduce((sum, line) => sum + line.before + lineHeight(line), 0) - first;
       if (used && used + first + full > height) newPage();
@@ -119,7 +139,7 @@ export function announcementPages(items: AnnouncementItem[], width: number, heig
     }
     return pages;
   };
-  if (width >= 185 && height >= 130) {
+  if (standard) {
     const roomy = layout(true, expiry);
     if (roomy.length === 1) return roomy;
   }

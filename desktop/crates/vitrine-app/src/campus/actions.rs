@@ -120,7 +120,7 @@ impl Campus {
     }
 
     fn duty_api(&self) -> Result<Api, String> {
-        let s = self.state();
+        let s = self.ui_state().ok_or("同步中，请稍后重试")?;
         let binding = s.stored.binding.as_ref().ok_or("设备未绑定")?;
         if !s.online
             || !s.stored.activated
@@ -143,7 +143,7 @@ impl Campus {
         let result =
             json!({"ticket":ticket.id,"prompt":format!("{}\n{}\n{}",ticket.label,note,action)});
         crate::security::campus_authorize(ticket.epoch, || {
-            let mut s = self.state();
+            let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
             if !s.online || !s.current(&ticket.scope) {
                 return Err("设备已断线或绑定改变".into());
             }
@@ -164,7 +164,7 @@ impl Campus {
     ) -> Result<Value, String> {
         let (api, mut ticket) = crate::security::campus_authorize(epoch, || {
             let api = self.duty_api()?;
-            let mut state = self.state();
+            let mut state = self.ui_state().ok_or("同步中，请稍后重试")?;
             let t = state
                 .ticket
                 .take()
@@ -181,7 +181,7 @@ impl Campus {
         }
         let id = ticket.body["operationId"].as_str().unwrap().to_owned();
         crate::security::campus_authorize(epoch, || {
-            let mut s = self.state();
+            let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
             if !allowed()
                 || !s.current(&ticket.scope)
                 || !s.online
@@ -305,7 +305,7 @@ pub fn card_skip(
 }
 
 pub fn card_identity() -> Option<String> {
-    let s = service().ok()?.state();
+    let s = service().ok()?.ui_state()?;
     let scope = &s.stored.binding.as_ref()?.scope;
     Some(format!("{}:{}", scope.binding_id, scope.generation))
 }
@@ -314,7 +314,7 @@ pub fn card_date() -> String {
     service()
         .ok()
         .and_then(|c| {
-            c.state()
+            c.ui_state()?
                 .stored
                 .binding
                 .as_ref()

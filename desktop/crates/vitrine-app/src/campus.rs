@@ -3,13 +3,16 @@
 mod actions;
 mod announcements;
 pub mod attendance;
+mod cache;
 mod chime;
 use announcements::Alert;
 pub use announcements::AnnouncementView;
 pub mod banner;
 mod dates;
+mod desktop_update;
 pub use actions::{card_available, card_date, card_identity, card_nominate, card_skip};
 pub use dates::DateView;
+pub use desktop_update::UpdateAction;
 pub(crate) mod badge;
 mod migration;
 mod protocol;
@@ -37,6 +40,8 @@ static CAMPUS: OnceLock<Arc<Campus>> = OnceLock::new();
 pub fn start(root: PathBuf) {
     let campus = Arc::new(Campus::new(root));
     if CAMPUS.set(campus.clone()).is_ok() {
+        campus.start_writer();
+        desktop_update::after_start();
         sync::start(campus);
     }
 }
@@ -50,6 +55,7 @@ pub fn service() -> Result<&'static Campus, String> {
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum Command {
     Status,
+    DesktopUpdate(UpdateAction),
     Thumbnails {
         ids: Vec<String>,
     },
@@ -93,6 +99,8 @@ pub struct Campus {
     root: PathBuf,
     store: PathBuf,
     state: Mutex<State>,
+    writer: OnceLock<std::sync::mpsc::SyncSender<()>>,
+    store_epoch: AtomicUsize,
     operation: Mutex<()>,
     timetable_instances: AtomicUsize,
     countdown_instances: AtomicUsize,
@@ -106,6 +114,9 @@ struct State {
     pairing: Option<Pairing>,
     offered: Option<(u64, Binding)>,
     candidate: Option<Arc<Display>>,
+    rendered: Option<(Arc<Display>, bool)>,
+    shown_dirty: bool,
+    validated: Option<Instant>,
     receipt: Option<Value>,
     receipt_ack: Option<u64>,
     refresh: bool,
@@ -172,6 +183,9 @@ impl Campus {
             pairing: None,
             offered: None,
             candidate: None,
+            rendered: None,
+            shown_dirty: false,
+            validated: None,
             receipt: None,
             receipt_ack: None,
             refresh: true,
@@ -193,6 +207,8 @@ impl Campus {
             root,
             store,
             state: Mutex::new(state),
+            writer: OnceLock::new(),
+            store_epoch: AtomicUsize::new(0),
             operation: Mutex::new(()),
             timetable_instances: AtomicUsize::new(0),
             countdown_instances: AtomicUsize::new(0),
@@ -203,10 +219,31 @@ impl Campus {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.expire_connection();
+        state
+    }
+
+    // The desktop pump must never wait indefinitely behind a device mutation.
+    // Briefly yield for an in-memory reader; withhold content if still busy.
+    fn ui_state(&self) -> Option<MutexGuard<'_, State>> {
+        let start = Instant::now();
+        loop {
+            match self.state.try_lock() {
+                Ok(mut state) => {
+                    state.expire_connection();
+                    return Some(state);
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => return None,
+                Err(_) if start.elapsed() >= Duration::from_millis(1) => return None,
+                Err(_) => std::thread::yield_now(),
+            }
+        }
     }
 
     fn persist(&self, stored: &Stored) -> Result<(), String> {
+        // All synchronous mutations run under state, including reset and revocation.
+        self.store_epoch.fetch_add(1, Ordering::Relaxed);
         storage::save(&self.store, stored)
     }
 
@@ -252,6 +289,9 @@ impl Campus {
     fn reconnected(&self, scope: &Scope) {
         let mut s = self.state();
         if s.current(scope) {
+            if !s.realtime {
+                log::info!("campus events subscribed; refreshing display");
+            }
             s.silent_refresh = true;
             s.chime_candidate = false;
             s.realtime = true;
@@ -263,8 +303,12 @@ impl Campus {
     fn ws_lost(&self, scope: &Scope) {
         let mut s = self.state();
         if s.current(scope) && s.realtime {
+            log::warn!("campus events interrupted; checking HTTP display");
             s.realtime = false;
-            s.online = false;
+            // Losing push does not invalidate a recent, verified HTTP snapshot.
+            // Drop short-lived credentials and recheck before the next poll.
+            s.silent_refresh = true;
+            s.chime_candidate = false;
             s.roster = None;
             s.refresh = true;
             s.ticket = None;
@@ -277,6 +321,11 @@ impl Campus {
     }
 
     fn reset(s: &mut State) {
+        s.validated = None;
+        s.rendered = None;
+        s.shown_dirty = false;
+        s.chime_candidate = false;
+        s.silent_refresh = true;
         s.candidate = None;
         s.receipt = None;
         s.receipt_ack = None;
@@ -323,6 +372,12 @@ impl Campus {
                 }
                 let mut s = self.state();
                 if s.current(&binding.scope) {
+                    if s.online || s.status != e.message() {
+                        log::warn!(
+                            "campus display failed; HTTP status={} (0=transport)",
+                            e.status
+                        );
+                    }
                     s.online = false;
                     s.roster = None;
                     s.ticket = None;
@@ -424,6 +479,10 @@ impl Campus {
         if !continuous {
             s.chime_candidate = false;
         }
+        if !s.online {
+            log::info!("campus display validated; online");
+        }
+        s.validated = Some(Instant::now());
         s.online = true;
         s.status.clear();
         let same = s.stored.cache.as_ref() == Some(&display);
@@ -442,6 +501,7 @@ impl Campus {
                     })
                 });
             s.candidate = Some(Arc::new(display));
+            s.rendered = None;
             if let Some(roster) = &s.roster {
                 let epoch = roster.epoch;
                 s.retain_preview(Some(epoch));
@@ -450,7 +510,9 @@ impl Campus {
     }
 
     pub fn presentation(&self) -> Presentation {
-        let s = self.state();
+        let Some(s) = self.ui_state() else {
+            return Presentation::default();
+        };
         let Some(b) = &s.stored.binding else {
             return Presentation::default();
         };
@@ -525,7 +587,7 @@ impl Campus {
                 .map(|a| AnnouncementView::new(a, date, !s.online, display.is_none())),
             badge,
             payload,
-            candidate: candidate.cloned(),
+            candidate: candidate.filter(|_| s.rendered.is_none()).cloned(),
             timetable: display
                 .or(s.stored.cache.as_ref())
                 .and_then(|d| d.timetable.clone())
@@ -548,56 +610,6 @@ impl Campus {
         self.countdown_instances.store(countdown, Ordering::Relaxed);
         self.announcement_instances
             .store(announcement, Ordering::Relaxed);
-    }
-
-    pub fn render_result(&self, display: &Arc<Display>, success: bool) {
-        let mut s = self.state();
-        if s.candidate
-            .as_ref()
-            .is_none_or(|d| !Arc::ptr_eq(d, display))
-        {
-            return;
-        }
-        s.candidate = None;
-        let Some(b) = &s.stored.binding else {
-            return;
-        };
-        if b.today() != display.from || display.valid_until <= Utc::now() {
-            return;
-        }
-        let mut failure = (!success).then_some("RENDER_FAILED");
-        if success {
-            // A withdrawn event must not silently reappear when re-enabled.
-            let prior_links = s.stored.countdown_links.clone();
-            if let Some(clocks) = &display.countdowns
-                && prior_links.values().any(|id| !clocks.has(id))
-            {
-                Arc::make_mut(&mut s.stored.countdown_links).retain(|_, id| clocks.has(id));
-            }
-            let previous_alerts = s.stored.prune_alerts(display);
-            let previous = s.stored.cache.replace((**display).clone());
-            let previous_time = s.stored.applied_at.replace(Utc::now());
-            let was_active = std::mem::replace(&mut s.stored.activated, true);
-            if self.persist(&s.stored).is_err() {
-                s.stored.countdown_links = prior_links;
-                (s.stored.shown_alerts, s.stored.confirmed_alerts) = previous_alerts;
-                s.stored.cache = previous;
-                s.stored.applied_at = previous_time;
-                s.stored.activated = was_active;
-                failure = Some("CACHE_WRITE_FAILED");
-            }
-        }
-        if std::mem::take(&mut s.chime_candidate) && failure.is_none() && s.online {
-            chime::play();
-        }
-        s.set_receipt(display.display_revision, failure);
-        if failure.is_some() {
-            s.render_retry = Some(Instant::now() + Duration::from_secs(5));
-            s.status = "云端排班应用失败，保留最后成功版本".into();
-        } else {
-            s.render_retry = None;
-            s.status.clear();
-        }
     }
 
     fn flush_receipt(&self, api: &Api) {
@@ -678,13 +690,26 @@ impl Campus {
     }
 
     pub fn invalidate_management(&self, epoch: Option<u64>) {
-        self.state().discard_other_sessions(epoch);
+        if let Some(mut s) = self.ui_state() {
+            s.discard_other_sessions(epoch);
+        } else {
+            // Never skip revocation if an in-flight cache mutation owns state.
+            std::thread::spawn(move || {
+                if let Ok(campus) = service() {
+                    let current = crate::security::epoch();
+                    campus.state().discard_other_sessions(current);
+                }
+            });
+        }
     }
 
     pub fn command(&self, epoch: u64, cmd: Command) -> Result<Value, String> {
+        if let Command::DesktopUpdate(action) = cmd {
+            return desktop_update::dispatch(self, epoch, action);
+        }
         let authorized = |f: &mut dyn FnMut(&mut State) -> Result<Value, String>| {
             crate::security::campus_authorize(epoch, || {
-                let mut s = self.state();
+                let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
                 s.discard_other_sessions(Some(epoch));
                 f(&mut s)
             })
@@ -736,7 +761,9 @@ impl Campus {
             .try_lock()
             .map_err(|_| "另一项联网操作正在进行")?;
         match cmd {
-            Command::Status | Command::Thumbnails { .. } => unreachable!(),
+            Command::Status | Command::Thumbnails { .. } | Command::DesktopUpdate(_) => {
+                unreachable!()
+            }
             Command::SaveServer { address } => {
                 let server = origin(&address)?;
                 authorized(&mut |s| {
@@ -996,6 +1023,21 @@ impl Campus {
 }
 
 impl State {
+    fn expire_connection(&mut self) {
+        if self.online
+            && self
+                .validated
+                .is_none_or(|last| last.elapsed() >= Duration::from_secs(90))
+        {
+            log::warn!("campus display freshness timeout; using cached snapshot");
+            self.online = false;
+            self.status = "同步超时，正在重试".into();
+            self.roster = None;
+            self.ticket = None;
+            self.refresh = true;
+        }
+    }
+
     fn discard_other_sessions(&mut self, epoch: Option<u64>) {
         self.retain_preview(epoch);
         if self
@@ -1035,6 +1077,9 @@ impl State {
     }
 
     fn bad_display(&mut self, revision: Option<u64>, code: &str) {
+        if self.online {
+            log::warn!("campus display rejected; reason={code}");
+        }
         self.status = "服务返回的班级展示数据无效，保留最后成功版本".into();
         self.online = false;
         self.roster = None;
@@ -1046,6 +1091,15 @@ impl State {
                 .as_ref()
                 .is_none_or(|d| revision >= d.display_revision)
         {
+            if self
+                .candidate
+                .as_ref()
+                .is_some_and(|d| d.display_revision <= revision)
+            {
+                self.candidate = None;
+                self.rendered = None;
+                self.chime_candidate = false;
+            }
             self.set_receipt(revision, Some(code));
         }
     }

@@ -1,6 +1,9 @@
 use super::*;
 use chrono::Days;
 
+#[path = "network_tests.rs"]
+mod network;
+
 fn binding() -> Binding {
     Binding {
         scope: Scope {
@@ -863,5 +866,211 @@ fn first_publication_after_empty_class_baseline_chimes() {
     let candidate = campus.presentation().candidate.unwrap();
     campus.render_result(&candidate, true);
     assert!(!campus.state().chime_candidate);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn push_loss_is_not_http_failure_and_freshness_is_bounded() {
+    let root = std::env::temp_dir().join(operation_id());
+    std::fs::create_dir(&root).unwrap();
+    let c = Campus::new(root.clone());
+    let b = binding();
+    c.state().stored.binding = Some(b.clone());
+    c.reconnected(&b.scope);
+    c.fetched(&b, Ok(snapshot(&b, b.today(), 7)));
+    let d = c.presentation().candidate.unwrap();
+    c.render_result(&d, true);
+    c.take_refresh(&b.scope);
+    c.ws_lost(&b.scope);
+    assert!(c.take_refresh(&b.scope));
+    assert!(!c.state().realtime);
+    assert!(c.state().online);
+    assert_ne!(c.presentation().badge.as_deref(), Some("离线缓存"));
+    c.fetched(
+        &b,
+        Err(Failure {
+            status: 503,
+            body: Value::Null,
+        }),
+    );
+    assert_eq!(c.presentation().badge.as_deref(), Some("离线缓存"));
+    c.reconnected(&b.scope);
+    assert!(!c.state().online);
+    c.fetched(&b, Ok(snapshot(&b, b.today(), 7)));
+    assert!(c.state().online);
+    c.state().validated = Instant::now().checked_sub(Duration::from_secs(91));
+    assert_eq!(c.presentation().badge.as_deref(), Some("离线缓存"));
+    assert!(!c.state().online);
+    c.ws_lost(&b.scope);
+    c.fetched(&b, Ok(snapshot(&b, b.today(), 7)));
+    assert!(c.state().online);
+    c.fetched(
+        &b,
+        Err(Failure {
+            status: 401,
+            body: json!({"code":"BINDING_REVOKED"}),
+        }),
+    );
+    c.fetched(&b, Ok(snapshot(&b, b.today(), 9)));
+    assert!(!c.presentation().bound);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn desktop_does_not_wait_on_state_lock_or_reveal_prior_class() {
+    let root = std::env::temp_dir().join(operation_id());
+    let c = Arc::new(Campus::new(root));
+    let b = binding();
+    c.state().stored.binding = Some(b.clone());
+    c.fetched(&b, Ok(snapshot(&b, b.today(), 1)));
+    let candidate = c.presentation().candidate.unwrap();
+    let held = c.state();
+    let other = c.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        assert!(!other.presentation().bound);
+        assert!(other.pending_alerts(true).is_empty());
+        other.render_result(&candidate, true);
+        tx.send(()).unwrap();
+    });
+    let response = rx.recv_timeout(Duration::from_millis(500));
+    drop(held);
+    worker.join().unwrap();
+    response.unwrap();
+    assert!(c.presentation().candidate.is_some());
+}
+
+#[test]
+fn stale_stage_cannot_undo_revocation_or_acknowledge_a_superseded_display() {
+    let root = std::env::temp_dir().join(operation_id());
+    std::fs::create_dir(&root).unwrap();
+    let c = Campus::new(root.clone());
+    let b = binding();
+    c.state().stored.binding = Some(b.clone());
+    // Hold the worker until its staging phase can be interleaved deterministically.
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    c.writer.set(tx).unwrap();
+    for rev in 1..=2 {
+        c.fetched(&b, Ok(snapshot(&b, b.today(), rev)));
+        let d = c.presentation().candidate.unwrap();
+        c.render_result(&d, true);
+        rx.try_recv().unwrap();
+        assert!(c.state().receipt.is_none());
+        c.write_snapshot_with(|tmp, data| {
+            storage::stage(tmp, data).unwrap();
+            assert!(c.presentation().bound);
+            if rev == 1 {
+                c.fetched(&b, Ok(snapshot(&b, b.today(), 2)));
+            } else {
+                c.revoked(&b.scope);
+            }
+            true
+        });
+        assert!(c.state().receipt.is_none());
+        assert!(storage::load(&c.store).unwrap().cache.is_none());
+        assert!(!c.store.with_extension("stage").exists());
+    }
+    assert!(!c.presentation().bound);
+    assert!(storage::load(&c.store).unwrap().binding.is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cache_writer_commits_once_and_keeps_last_good_snapshot_on_failure() {
+    let root = std::env::temp_dir().join(operation_id());
+    std::fs::create_dir(&root).unwrap();
+    let c = Arc::new(Campus::new(root.clone()));
+    let b = binding();
+    c.state().stored.binding = Some(b.clone());
+    c.start_writer();
+    for rev in 1..=2 {
+        if rev == 2 {
+            std::fs::create_dir(c.store.with_extension("stage")).unwrap();
+        }
+        c.fetched(&b, Ok(snapshot(&b, b.today(), rev)));
+        let d = c.presentation().candidate.unwrap();
+        for _ in 0..30 {
+            c.render_result(&d, true);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while c.state().rendered.is_some() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let receipt = c.state().receipt.clone().unwrap();
+        assert_eq!(receipt["displayRevision"], rev);
+        assert_eq!(
+            receipt["status"],
+            if rev == 1 { "applied" } else { "failed" }
+        );
+        assert_eq!(
+            storage::load(&c.store)
+                .unwrap()
+                .cache
+                .unwrap()
+                .display_revision,
+            1
+        );
+        assert_eq!(c.state().stored.cache.as_ref().unwrap().display_revision, 1);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn banner_and_confirmation_win_over_an_older_staged_write_and_survive_failure() {
+    let root = std::env::temp_dir().join(operation_id());
+    std::fs::create_dir(&root).unwrap();
+    let c = Campus::new(root.clone());
+    let b = binding();
+    c.state().stored.binding = Some(b.clone());
+    let paint = |revision| {
+        let mut raw = snapshot(&b, b.today(), revision);
+        raw["announcements"] = json!({"announcementRevision":1,"items":[announcement("first",b.today()),announcement("second",b.today())]});
+        c.fetched(&b, Ok(raw));
+        let d = c.presentation().candidate.unwrap();
+        c.render_result(&d, true);
+    };
+    paint(1);
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    c.writer.set(tx).unwrap();
+    paint(2);
+    rx.try_recv().unwrap();
+    c.write_snapshot_with(|tmp, data| {
+        storage::stage(tmp, data).unwrap();
+        let alert = c.pending_alerts(true).remove(0);
+        assert!(c.mark_shown(&alert));
+        true
+    });
+    assert_eq!(c.state().stored.cache.as_ref().unwrap().display_revision, 1);
+    assert_eq!(c.pending_alerts(true).len(), 1);
+    rx.try_recv().unwrap();
+    c.write_snapshot_with(|tmp, data| {
+        storage::stage(tmp, data).unwrap();
+        // Simulate the durable commit of an already acknowledged notice.
+        let mut state = c.state();
+        state.stored.confirmed_alerts.insert("second".into(), 1);
+        c.persist(&state.stored).unwrap();
+        true
+    });
+    assert_eq!(c.state().stored.cache.as_ref().unwrap().display_revision, 1);
+    rx.try_recv().unwrap();
+    c.write_snapshot_with(|tmp, data| storage::stage(tmp, data).is_ok());
+    paint(3);
+    rx.try_recv().unwrap();
+    c.write_snapshot_with(|_, _| false);
+    c.fetched(
+        &b,
+        Err(Failure {
+            status: 503,
+            body: Value::Null,
+        }),
+    );
+    let persisted = storage::load(&c.store).unwrap();
+    assert_eq!(persisted.cache.unwrap().display_revision, 2);
+    assert_eq!(persisted.shown_alerts["first"], 1);
+    assert_eq!(persisted.confirmed_alerts["second"], 1);
+    assert_eq!(c.state().receipt.as_ref().unwrap()["status"], "failed");
+    assert!(c.pending_alerts(true).is_empty());
+    assert_eq!(c.pending_alerts(false).len(), 1);
     std::fs::remove_dir_all(root).unwrap();
 }

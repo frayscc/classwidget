@@ -4,10 +4,7 @@ use crate::data_core::{self, AnnouncementItem, AnnouncementPriority, TeachingDat
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 use vitrine_widgets::{layout::Instance, package::InstalledPackage};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -183,10 +180,8 @@ impl AnnouncementView {
     }
 }
 
-type Ledger = BTreeMap<String, u64>;
 impl Stored {
-    pub(super) fn prune_alerts(&mut self, display: &Display) -> (Ledger, Ledger) {
-        let prior = (self.shown_alerts.clone(), self.confirmed_alerts.clone());
+    pub(super) fn prune_alerts(&mut self, display: &Display) {
         for ledger in [&mut self.shown_alerts, &mut self.confirmed_alerts] {
             ledger.retain(|id, rev| {
                 display.announcements.as_ref().is_some_and(|a| {
@@ -198,7 +193,6 @@ impl Stored {
                 })
             });
         }
-        prior
     }
 }
 
@@ -242,7 +236,9 @@ impl State {
 
 impl Campus {
     pub fn pending_alerts(&self, unseen_only: bool) -> Vec<Alert> {
-        let s = self.state();
+        let Some(s) = self.ui_state() else {
+            return vec![];
+        };
         let Some((scope, feed, date)) = s.active_alerts() else {
             return vec![];
         };
@@ -269,12 +265,14 @@ impl Campus {
     }
 
     pub fn alert_state(&self, alert: &Alert) -> Option<bool> {
-        let s = self.state();
+        let s = self.ui_state()?;
         s.pending(alert).then_some(s.online)
     }
 
     pub fn mark_shown(&self, alert: &Alert) -> bool {
-        let mut s = self.state();
+        let Some(mut s) = self.ui_state() else {
+            return false;
+        };
         if !s.pending(alert)
             || s.stored
                 .shown_alerts
@@ -283,10 +281,11 @@ impl Campus {
         {
             return false;
         }
-        if self.persist(&s.stored).is_err() {
-            s.status = "重要通知已提醒，重启后可能再次提醒".into();
-            return false;
-        }
+        self.store_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        s.shown_dirty = true;
+        drop(s);
+        self.wake_writer();
         true
     }
 

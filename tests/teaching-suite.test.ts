@@ -16,7 +16,7 @@ const readBundle = (id: string) => readFileSync(new URL(`../dist/widgets/${id}/i
 test("unified manifest and packed .vitrine archive contain all 9 classroom widgets", () => {
   const manifest = JSON.parse(readFileSync(new URL("../vitrine.json", import.meta.url), "utf8"));
   assert.equal(manifest.id, "dev.classwidget.teaching");
-  assert.equal(manifest.version, "0.10.0");
+  assert.equal(manifest.version, "0.10.2");
   assert.equal(manifest.widgets.length, 9);
   assert.deepEqual(
     manifest.widgets.map((w: any) => w.id),
@@ -47,8 +47,8 @@ test("unified manifest and packed .vitrine archive contain all 9 classroom widge
     assert.ok(existsSync(new URL(`../${w.preview}`, import.meta.url)), w.preview);
   }
 
-  const archiveUrl = new URL("../teaching-0.10.0.vitrine", import.meta.url);
-  assert.ok(existsSync(archiveUrl), "teaching-0.10.0.vitrine should be packed");
+  const archiveUrl = new URL("../teaching-0.10.2.vitrine", import.meta.url);
+  assert.ok(existsSync(archiveUrl), "teaching-0.10.2.vitrine should be packed");
   const files = unzipSync(readFileSync(archiveUrl));
   const packedManifest = JSON.parse(Buffer.from(files["vitrine.json"]).toString("utf8"));
   assert.equal(packedManifest.widgets.length, 9);

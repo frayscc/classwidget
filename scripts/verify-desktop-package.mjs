@@ -20,17 +20,18 @@ const compare = (value, expected, label) => {
   assert(value && Buffer.from(value).equals(expected), label + ' differs');
 };
 const digest = x => createHash('sha256').update(x).digest('hex');
-const zipName = name + '-portable.zip';
 const setupName = name + '-Setup.exe';
-const archive = readFileSync(join(dist, zipName));
-const content = Object.entries(unzipSync(archive))
-  .map(([path, data]) => [path.replaceAll('\\', '/'), data])
-  .filter(([path]) => !path.endsWith('/'));
-assert.deepEqual(content.map(([path]) => path).sort(), files);
 assert.deepEqual(readdirSync(stage, {recursive:true, withFileTypes:true})
   .filter(entry => entry.isFile())
   .map(entry => join(entry.parentPath,entry.name).slice(stage.length+1).replaceAll('\\','/')).sort(),files);
-for (const [path, bytes] of content) compare(bytes, readFileSync(join(stage,path)), path);
+for (const [target,source] of [
+  ['LICENSE-ClassWidget.txt','LICENSE'],['LICENSE-Vitrine.txt','desktop/LICENSE'],
+  ['start-classwidget.ps1','scripts/start-classwidget.ps1'],
+  ['恢复管理员密码.ps1','scripts/recover-desktop-password.ps1']
+]) compare(readFileSync(join(stage,target)),readFileSync(join(root,source)),target);
+const installer = readFileSync(join(dist,setupName));
+assert.equal(installer.readUInt16LE(0),0x5a4d);
+assert.equal(installer.readUInt32LE(installer.readUInt32LE(0x3c)),0x4550);
 
 const exe = readFileSync(join(stage, 'ClassWidget.exe'));
 const offset = exe.readUInt32LE(0x3c);
@@ -47,11 +48,11 @@ assert.deepEqual(manifest.widgets.map(w=>w.id).sort(),widgets.map(w=>w.id).sort(
 for (const widget of manifest.widgets) assert(bundle[widget.entry]?.length, widget.id);
 const guide = readFileSync(join(root,'docs','phase21','client-guide.txt'));
 compare(bundle['README.md'],guide,'Embedded guide');
-const portableGuide = readFileSync(join(stage,'README-使用说明.txt'),'utf8').replace(/^\uFEFF/,'');
-assert(portableGuide.startsWith('ClassWidget '+desktopVersion+' '));
-assert(portableGuide.endsWith(guide.toString('utf8').split('首次使用').at(-1)));
-assert(portableGuide.includes('layout.json.before-0.10.1.bak'));
-for (const [path, data] of [[name+'/ClassWidget.exe',exe], [zipName,archive],
-  [setupName,readFileSync(join(dist,setupName))], [name+'/packs/'+pack,teaching]]) {
+const setupGuide = readFileSync(join(stage,'README-使用说明.txt'),'utf8').replace(/^\uFEFF/,'');
+assert(setupGuide.startsWith('ClassWidget '+desktopVersion+' '));
+assert(setupGuide.endsWith(guide.toString('utf8').split('首次使用').at(-1)));
+assert(setupGuide.includes('layout.json.before-0.10.2.bak'));
+for (const [path, data] of [[name+'/ClassWidget.exe',exe],
+  [setupName,installer], [name+'/packs/'+pack,teaching]]) {
   console.log(digest(data)+'  '+path);
 }

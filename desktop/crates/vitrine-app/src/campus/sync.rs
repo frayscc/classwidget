@@ -90,12 +90,12 @@ fn websocket_loop(campus: &Campus) {
         match socket(&api) {
             Ok(mut ws) => {
                 let mut hint = None;
-                let mut subscribed = false;
+                let mut subscribed = None;
                 let deadline = Instant::now() + Duration::from_secs(7);
                 let mut ping = Instant::now();
                 let mut last_seen = Instant::now();
                 while campus.current(scope)
-                    && (subscribed || Instant::now() < deadline)
+                    && (subscribed.is_some() || Instant::now() < deadline)
                     && last_seen.elapsed() < POLL
                 {
                     if ping.elapsed() >= Duration::from_secs(20) {
@@ -114,12 +114,11 @@ fn websocket_loop(campus: &Campus) {
                             }
                             last_seen = Instant::now();
                             match v["type"].as_str() {
-                                Some("subscribed") => {
-                                    delay = 1;
-                                    subscribed = true;
+                                Some("subscribed") if subscribed.is_none() => {
+                                    subscribed = Some(Instant::now());
                                     campus.reconnected(scope);
                                 }
-                                Some("display.changed") if subscribed => {
+                                Some("display.changed") if subscribed.is_some() => {
                                     if let Some(rev) =
                                         v["displayRevision"].as_u64().filter(|r| *r <= MAX_REV)
                                         && hint.is_none_or(|seen| rev > seen)
@@ -136,6 +135,10 @@ fn websocket_loop(campus: &Campus) {
                             }
                         }
                         Ok(Message::Close(frame)) => {
+                            log::info!(
+                                "campus events closed; code={:?}",
+                                frame.as_ref().map(|f| u16::from(f.code))
+                            );
                             if frame.is_some_and(|f| matches!(u16::from(f.code), 4401 | 4403)) {
                                 campus.revoked(scope);
                             }
@@ -149,11 +152,16 @@ fn websocket_loop(campus: &Campus) {
                         Err(_) => break,
                     }
                 }
+                // Short subscribe / disconnect cycles must still back off.
+                if subscribed.is_some_and(|t| t.elapsed() >= Duration::from_secs(20)) {
+                    delay = 1;
+                }
                 let _ = ws.close(None);
             }
             Err(Error::Http(response)) if response.status().as_u16() == 401 => {
                 campus.revoked(scope);
             }
+            Err(_) if delay < 30 => log::warn!("campus events unavailable; retry in {delay}s"),
             Err(_) => {}
         }
         campus.ws_lost(scope);
@@ -195,8 +203,19 @@ fn sync_loop(campus: &Campus) {
                 "/device/display?timetable=1&calendar=1&countdowns=1&announcements=1&chime=1&attendance=1&dutyLeaders=1",
                 None,
             );
-            poll = now + Duration::from_secs(if result.is_ok() { 60 } else { 5 });
+            let ok = result.is_ok();
             campus.fetched(b, result);
+            // Retry from completion, not request start. A timed-out endpoint
+            // otherwise creates a continuous loop with no idle time.
+            let state = campus.state();
+            let seconds = if !ok || !state.online || state.render_retry.is_some() {
+                5
+            } else if state.realtime {
+                60
+            } else {
+                15
+            };
+            poll = Instant::now() + Duration::from_secs(seconds);
         }
         if !campus.current(&b.scope) {
             continue;

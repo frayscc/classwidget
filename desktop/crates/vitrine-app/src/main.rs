@@ -14,6 +14,7 @@ mod headless;
 mod i18n;
 mod instance;
 mod layout_recovery;
+mod liveness;
 mod logger;
 mod net;
 mod panel;
@@ -35,7 +36,7 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.10.1
+    "ClassWidget 0.10.2
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -116,9 +117,10 @@ fn spawn_panel(args: Option<[&str; 2]>) {
     }
 }
 
-/// Returns false if another Vitrine is already running in this session.
+/// Retain only the first instance's handle. A retry must allow a closing
+/// instance to release the named object while the message box is visible.
 fn single_instance() -> bool {
-    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Threading::CreateMutexW;
     unsafe {
         let handle = CreateMutexW(
@@ -126,8 +128,15 @@ fn single_instance() -> bool {
             true,
             windows::core::w!("Local\\ClassWidgetDesktop.Singleton"),
         );
-        // Leaked on purpose: the mutex lives as long as the process.
-        handle.is_ok() && GetLastError() != ERROR_ALREADY_EXISTS
+        let Ok(handle) = handle else {
+            log::error!("cannot open session mutex");
+            return false;
+        };
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = CloseHandle(handle);
+            return false;
+        }
+        true
     }
 }
 
@@ -261,7 +270,20 @@ fn main() {
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--security") {
-        let _ = security_ui::run(args.iter().any(|a| a == "--change-password"));
+        logger::init_file();
+        if security_ui::run(args.iter().any(|a| a == "--change-password")).is_err() {
+            log::error!("local password window failed");
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::*;
+                use windows::core::w;
+                let _ = MessageBoxW(
+                    None,
+                    w!("本机密码窗口暂时无法打开，请重试。"),
+                    w!("ClassWidget"),
+                    MB_OK | MB_ICONWARNING,
+                );
+            }
+        }
         return;
     }
     let config = vitrine_widgets::config::Config::load(&vitrine_widgets::paths::config_path())
@@ -285,7 +307,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.10.1 (Vitrine engine {})",
+                "ClassWidget 0.10.2 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -356,13 +378,16 @@ fn main() {
         }
         Cmd::Run => {
             logger::init_file();
-            if !single_instance() {
-                log::info!("already running; asking it to reload");
-                runtime::notify_reload();
-                return;
+            while !single_instance() {
+                if args.iter().any(|arg| arg == "--background")
+                    || liveness::activate()
+                    || !liveness::retry_launch()
+                {
+                    return;
+                }
             }
             log::info!(
-                "ClassWidget 0.10.1 (engine {}) starting",
+                "ClassWidget 0.10.2 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {
