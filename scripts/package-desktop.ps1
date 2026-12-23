@@ -2,10 +2,11 @@
 param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build-desktop.ps1') }
 $stage = Join-Path $projectRoot 'desktop\dist\ClassWidget-0.11.2'
 $out = Join-Path $projectRoot 'desktop\dist'
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'packs') | Out-Null
+& (Join-Path $PSScriptRoot 'stage-heic.ps1') -Stage $stage
+if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build-desktop.ps1') }
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $projectRoot 'desktop\target' }
 $release = Get-Item -LiteralPath (Join-Path $targetDir 'release\classwidget.exe')
 if ($release.VersionInfo.ProductVersion -ne '0.11.2') { throw 'Wrong desktop version' }
@@ -16,7 +17,6 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-classwidget.ps1') -Destin
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'recover-desktop-password.ps1') -Destination (Join-Path $stage '恢复管理员密码.ps1')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'teaching-0.11.2.vitrine') -Destination (Join-Path $stage 'packs')
 if (@(Get-ChildItem (Join-Path $stage 'packs') -Filter '*.vitrine').Count -ne 1) { throw 'Unexpected staged packages' }
-& (Join-Path $PSScriptRoot 'stage-heic.ps1') -Stage $stage
 $guide = Get-Content -LiteralPath (Join-Path $projectRoot 'docs\phase21\client-guide.txt') -Raw -Encoding utf8
 $guide = $guide.Replace('ClassWidget 0.10.0 · 轻量客户端集成测试版', @"
 ClassWidget 0.11.2 · 本地动态壁纸与公告滚动播放

@@ -29,10 +29,10 @@ foreach ($name in 'heif-convert.exe','heif.dll','libde265.dll') {
     Copy-Item -LiteralPath (Join-Path $work "prefix\bin\$name") -Destination $dest
 }
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-$vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-$redist = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT\vcruntime140.dll" |
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$redist = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT\vcruntime140.dll" |
     Sort-Object { [version]$_.VersionInfo.FileVersionRaw } -Descending | Select-Object -First 1
-if (!$redist) { throw 'Visual Studio 2022 x64 CRT redistributable missing' }
+if (!$redist) { throw 'Visual Studio x64 CRT redistributable missing' }
 Copy-Item -LiteralPath $redist.FullName -Destination $Stage
 Copy-Item "$work\libheif-1.23.2\COPYING" "$licenses\libheif.txt"
 Copy-Item "$work\libheif-1.23.2\examples\COPYING" "$licenses\heif-dec.txt"
@@ -59,12 +59,12 @@ https://github.com/libjpeg-turbo/libjpeg-turbo
 
 All three original source archives and the build commands are in source.
 Copy source to an empty writable folder and run build-heic-codec.cmd with
-Visual Studio 2022 C++ Build Tools, CMake, Ninja, Windows SDK and tar.
+Visual Studio C++ Build Tools, CMake, Ninja, Windows SDK and tar.
 The results are in prefix\bin. Compatible modified DLLs may replace the
 installed libraries. Modifying the LGPL components and reverse engineering
 for debugging those modifications are permitted. No warranty is provided.
 This notice does not grant a separate HEVC patent license.
-VCRUNTIME140.dll is an unmodified Microsoft Visual C++ 2022 x64
+VCRUNTIME140.dll is an unmodified Microsoft Visual C++ x64
 redistributable, copyright Microsoft Corporation, under its own terms.
 '@ | Set-Content "$dest\NOTICE.txt" -Encoding UTF8
 $path = [Environment]::GetEnvironmentVariable('PATH')

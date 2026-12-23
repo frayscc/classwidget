@@ -12,12 +12,12 @@
 
 选择带 Apple 动态元数据的多图 HEIC / HEIF。安装程序已带所需解码工具，不依赖商店 HEVC 扩展、外部 PATH、管理员安装 VC++ 运行库或首次下载解码器。若显示缺少解码器，请确认安装目录的 heif 子目录未被移动或安全软件隔离。原始素材留在本机。不能保证静态照片、其他编码或非 Apple 私有格式兼容。
 
-维护者从项目根目录执行 scripts/package-desktop.ps1。首次构建需要 Visual Studio 2022 x64 C++ Build Tools（含 CMake、Ninja、Windows SDK）、tar、NSIS 3 和项目构建依赖。脚本从上游获取三个固定标签的源码并校验 SHA-256，使用 desktop/target/heic-src 作为构建缓存。NSIS 逐项打包，校验脚本拒绝名单之外的文件。未包含第三方壁纸。
+维护者从项目根目录执行 scripts/package-desktop.ps1。首次构建需要 Visual Studio 2022 或 2026 x64 C++ Build Tools（含 CMake、Ninja、Windows SDK）、tar、NSIS 3 和项目构建依赖。脚本从上游获取三个固定标签的源码并校验 SHA-256，使用 desktop/target/heic-src 作为构建缓存。NSIS 逐项打包，校验脚本拒绝名单之外的文件。未包含第三方壁纸。
 
 参考 [timewall](https://github.com/bcyran/timewall/tree/master/src) 的 XMP 和 plist 字段及索引语义。timewall 和 [libheif-rs](https://github.com/Cykooz/libheif-rs) 均为 MIT。后者在 Windows 可通过 vcpkg 查找原生依赖。这里通过独立进程使用相同的 libheif 解码能力，避免在管理进程加载第三方编解码 DLL。Rust 使用 roxmltree、base64、plist 和 image。按 [libheif 许可](https://github.com/strukturag/libheif/blob/master/COPYING) 和 [libde265 许可](https://github.com/strukturag/libde265/blob/master/COPYING)，两库属于 LGPL，示例工具属于 MIT。
 安装包使用 libheif 1.23.2 和 libde265 1.1.1（LGPL 3.0 或更新版本，可替换 DLL），heif-dec 示例程序改名为 heif-convert.exe，关闭外部插件加载。JPEG 使用 [libjpeg-turbo 3.1.4.1](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.1.4.1/LICENSE.md)。第三方声明、getopt 版权、完整许可、对应源码及重建脚本位于 heif/NOTICE.txt、licenses 和 source。This software is based in part on the work of the Independent JPEG Group. This product includes software developed by the University of California, Berkeley and its contributors.
 
-主程序使用 [Visual Studio 2022 可再分发目录](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) 的原版 x64 VCRUNTIME140.dll，按微软许可在应用本地部署。开源许可不等于取得 [HEVC 专利授权](https://www.via-la.com/licensing-programs/hevc-vvc/)。未独立确认各地区的专利授权范围，部署和再分发时需另行核实。
+主程序使用 [Visual Studio 可再分发目录](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) 的原版 x64 VCRUNTIME140.dll，按微软许可在应用本地部署。开源许可不等于取得 [HEVC 专利授权](https://www.via-la.com/licensing-programs/hevc-vvc/)。未独立确认各地区的专利授权范围，部署和再分发时需另行核实。
 
 ## 数据路径与调度
 

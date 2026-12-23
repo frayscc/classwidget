@@ -1,9 +1,13 @@
 @echo off
 setlocal
 pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer" || exit /b 1
-for /f "usebackq tokens=*" %%v in (`vswhere.exe -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "CW_VS=%%v"
+for /f "usebackq tokens=*" %%v in (`vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "CW_VS=%%v"
 popd
-if not defined CW_VS exit /b 1
+if not defined CW_VS (
+  echo Missing Visual Studio x64 C++ tools.
+  exit /b 1
+)
+echo Building HEIC decoder with "%CW_VS%"
 call "%CW_VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
 if errorlevel 1 exit /b 1
 pushd "%~dp0"
