@@ -180,6 +180,10 @@ try {
   await page.getByLabel('密码', { exact: true }).fill(password);
   await button('登录').click();
   await button('打开学校管理').click();
+  if (sqlite) {
+    const { verifyScenes } = await import('./scenes-browser-test.mjs');
+    await verifyScenes(page, button);
+  }
   await button('班级与任职').click();
   await page.getByLabel('新班级名称').fill('真实接口验收班');
   await button('创建班级').click();

@@ -9,11 +9,11 @@ const bundle = (id: string) => read("dist/widgets/" + id + "/index.js");
 
 test("every teaching card hot-switches between glass, clear and its previous theme", async () => {
   const widgets = JSON.parse(read("vitrine.json")).widgets;
-  assert.equal(widgets.length, 9);
+  assert.equal(widgets.length, 10);
   for (const { id, settings } of widgets) {
     const options = JSON.parse(read(settings)).find((g:any) => g.settings.material).settings.material.options;
     for (const theme of ["light", "dark"] as const) {
-      const host = await hostInstance(bundle(id), {theme}, {width:277, height:277});
+      const host = await hostInstance(bundle(id), {theme,material:"neutral"}, {width:277, height:277});
       const before = host.background();
       for (const material of ["glass", "transparent", "neutral"]) {
         assert.ok(options.some((o:any) => o.value === material), id);

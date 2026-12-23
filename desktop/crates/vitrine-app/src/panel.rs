@@ -1123,6 +1123,12 @@ fn settings_sync_banner(inst: &Instance) -> (&'static str, &'static str) {
     if inst.widget == "shortcuts" {
         return ("锁定后也能单击打开。修改快捷方式需要解锁。", "");
     }
+    if inst.widget == "scene" {
+        return (
+            "场景由学校管理员在 Studio 导入。新场景同步后，重新打开设置即可选择。",
+            "",
+        );
+    }
     if inst.widget == "weather" {
         return (
             "城市在「桌面壁纸 › 所在城市」设置。数据来自 Open-Meteo / GeoNames · CC BY 4.0",
@@ -1167,6 +1173,7 @@ fn open_settings(ui: &PanelWindow, st: &mut State, id: &str) {
     };
     let schema = pkg.read_settings_schema(&w).ok().flatten().map(|mut s| {
         s.localize(i18n::language());
+        crate::miniature::options(&mut s, &inst, ui.get_campus_saved_address().as_str());
         s
     });
     let mut values = schema.as_ref().map(|s| s.defaults()).unwrap_or_default();

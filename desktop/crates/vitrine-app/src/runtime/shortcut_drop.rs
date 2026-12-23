@@ -1,7 +1,8 @@
 //! OLE file drops for the bundled launcher only. The widget itself lives below
 //! Explorer's icon view, so it can never be the shell's drop target. Arm one
-//! child above DefView only during an external left drag over a folder tile.
+//! child above DefView during an external left drag over a folder or recycle bin.
 //! Nothing is registered on Explorer's windows or on the rest of the desktop.
+mod recycle;
 use super::{Event, Live, RUNTIME, Runtime, wake};
 use crate::{security, shortcuts};
 use std::{
@@ -133,12 +134,34 @@ fn clip(mut r: RECT, p: POINT, icons: &[RECT]) -> Option<RECT> {
     inside(r, p).then_some(r)
 }
 
+#[derive(Clone, PartialEq)]
+enum DropSite {
+    Folder(String),
+    RecycleBin,
+}
+
+impl DropSite {
+    fn from_item(item: &shortcuts::Item) -> Option<Self> {
+        if item.is_recycle_bin() {
+            Some(Self::RecycleBin)
+        } else if item.folder {
+            Some(Self::Folder(item.path.clone()))
+        } else {
+            None
+        }
+    }
+
+    fn allowed(&self, can_move: bool) -> bool {
+        can_move || matches!(self, Self::Folder(_))
+    }
+}
+
 #[derive(Clone)]
 struct Destination {
     entry: Instance,
     key: u32,
     slot: usize,
-    path: String,
+    site: DropSite,
 }
 
 impl Destination {
@@ -160,11 +183,12 @@ impl Destination {
     fn current(&self, layout: &Path) -> bool {
         Layout::load(layout).is_ok_and(|l| l.instance(&self.entry.id) == Some(&self.entry))
             && shortcuts::read(&self.entry).is_ok_and(|items| {
-                items
-                    .get(self.slot)
-                    .is_some_and(|item| item.folder && item.path == self.path)
+                items.get(self.slot).and_then(DropSite::from_item).as_ref() == Some(&self.site)
             })
-            && shortcuts::check(&self.path, true).is_ok()
+            && match &self.site {
+                DropSite::Folder(path) => shortcuts::check(path, true).is_ok(),
+                DropSite::RecycleBin => true,
+            }
     }
 }
 
@@ -222,7 +246,7 @@ pub(super) fn arm(rt: &mut Runtime, i: usize, pt: POINT) {
     let Ok(items) = shortcuts::read(&live.entry) else {
         return;
     };
-    let Some(item) = items.get(slot).filter(|v| v.folder) else {
+    let Some(site) = items.get(slot).and_then(DropSite::from_item) else {
         return;
     };
     let Some(layer) = rt.layer else {
@@ -232,7 +256,7 @@ pub(super) fn arm(rt: &mut Runtime, i: usize, pt: POINT) {
         entry: live.entry.clone(),
         key: live.key,
         slot,
-        path: item.path.clone(),
+        site,
     };
     let target: IDropTarget = Receiver {
         accepts: Cell::new(false),
@@ -398,7 +422,10 @@ impl IDropTarget_Impl for Receiver_Impl {
         effect: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         unsafe {
-            *effect = if self.accepts.get() && (*effect).contains(DROPEFFECT_COPY) {
+            *effect = if self.accepts.get()
+                && self.destination.site.allowed(self.can_move.get())
+                && (*effect).contains(DROPEFFECT_COPY)
+            {
                 DROPEFFECT_COPY
             } else {
                 DROPEFFECT_NONE
@@ -421,8 +448,10 @@ impl IDropTarget_Impl for Receiver_Impl {
     ) -> windows_core::Result<()> {
         let offered = unsafe { std::ptr::replace(effect, DROPEFFECT_NONE) };
         let pt = POINT { x: pt.x, y: pt.y };
+        let can_move = self.can_move.get() && offered.contains(DROPEFFECT_MOVE);
         if !self.accepts.replace(false)
             || !offered.contains(DROPEFFECT_COPY)
+            || !self.destination.site.allowed(can_move)
             || !RUNTIME.with(|cell| {
                 cell.try_borrow()
                     .is_ok_and(|rt| rt.as_ref().is_some_and(|r| self.destination.valid(r, pt)))
@@ -442,7 +471,6 @@ impl IDropTarget_Impl for Receiver_Impl {
         let tx = self.tx.clone();
         let host = self.host;
         let destination = self.destination.clone();
-        let can_move = self.can_move.get() && offered.contains(DROPEFFECT_MOVE);
         if std::thread::Builder::new()
             .name("shortcut-drop".into())
             .spawn(move || {
@@ -486,6 +514,7 @@ fn message(body: &str) {
 enum Action {
     Copy,
     Move,
+    Recycle,
 }
 
 fn choice(button: i32, can_move: bool) -> Option<Action> {
@@ -536,10 +565,11 @@ fn ask(files: &[Source], folder: &str, can_move: bool) -> Option<Action> {
     choice(button, can_move)
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Source {
     path: String,
     stamp: (u64, u64, u64),
+    recycle_id: Option<recycle::Identity>,
 }
 
 impl Source {
@@ -563,6 +593,7 @@ impl Source {
             if component == file && meta.is_file() {
                 return Ok(Self {
                     path: path.into(),
+                    recycle_id: None,
                     stamp: (
                         meta.creation_time(),
                         meta.last_write_time(),
@@ -587,6 +618,7 @@ impl Source {
             match action {
                 Action::Copy => CopyFileW(&src, &dst, true),
                 Action::Move => MoveFileExW(&src, &dst, MOVEFILE_COPY_ALLOWED),
+                Action::Recycle => return Err(STALE),
             }
         }
         .map_err(|_| "存在同名文件或无法写入。")?;
@@ -611,14 +643,28 @@ impl Transfer {
         files: Vec<String>,
         can_move: bool,
     ) -> Result<Option<Self>, &'static str> {
-        if !destination.current(&paths::layout_path()) {
+        if !destination.site.allowed(can_move) || !destination.current(&paths::layout_path()) {
             return Err(STALE);
         }
-        let files = files
-            .iter()
-            .map(|f| Source::inspect(f))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(ask(&files, &destination.path, can_move).map(|action| Self {
+        let (files, action) = match &destination.site {
+            DropSite::Folder(folder) => {
+                let files = files
+                    .iter()
+                    .map(|f| Source::inspect(f))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let action = ask(&files, folder, can_move);
+                (files, action)
+            }
+            DropSite::RecycleBin => {
+                let files = files
+                    .iter()
+                    .map(|f| recycle::inspect(f))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let action = recycle::ask(&files);
+                (files, action)
+            }
+        };
+        Ok(action.map(|action| Self {
             destination,
             pt,
             files,
@@ -631,7 +677,8 @@ impl Transfer {
         let _ = std::thread::Builder::new()
             .name("shortcut-transfer".into())
             .spawn(move || {
-                if !valid {
+                if !valid || (self.action == Action::Recycle
+                    && self.files.iter().any(|file| !recycle::unchanged(file))) {
                     return message(STALE);
                 }
                 let mut done = 0;
@@ -645,15 +692,26 @@ impl Transfer {
                             break;
                         }
                     }
-                    if file.transfer(&self.destination.path, self.action).is_ok() {
+                    let result = match (&self.destination.site, self.action) {
+                        (DropSite::Folder(folder), action) => file.transfer(folder, action),
+                        (DropSite::RecycleBin, Action::Recycle) => recycle::send(file, &self.destination),
+                        _ => Err(STALE),
+                    };
+                    if result.is_ok() {
                         done += 1;
                     }
                 }
                 if done != self.files.len() {
                     let count = self.files.len();
-                    message(&format!(
-                        "已完成 {done}/{count} 个文件。\n其余文件同名、已变化或无法访问。"
-                    ));
+                    if self.action == Action::Recycle {
+                        message(&format!(
+                            "已移入回收站 {done}/{count} 个文件。\n其他文件可能已变化、正在使用或无法回收。请检查原位置和回收站。"
+                        ));
+                    } else {
+                        message(&format!(
+                            "已完成 {done}/{count} 个文件。\n其余文件同名、已变化或无法访问。"
+                        ));
+                    }
                 }
             });
     }
@@ -746,6 +804,46 @@ mod tests {
     }
 
     #[test]
+    fn recycle_only_accepts_a_live_protected_system_slot_and_movable_files() {
+        let root = Temp::new();
+        let path = root.0.join("layout.json");
+        let layout: Layout = serde_json::from_value(serde_json::json!({"instances":[{
+            "id":"card","package":"dev.classwidget.teaching","widget":"shortcuts",
+            "monitor":"primary","x":0,"y":0,"w":4,"h":4
+        }]}))
+        .unwrap();
+        layout.save(&path).unwrap();
+        shortcuts::save(
+            &path,
+            shortcuts::Change {
+                instance: "card".into(),
+                expected: None,
+                action: shortcuts::Action::Recycle,
+            },
+        )
+        .unwrap();
+        let bin = Destination {
+            entry: Layout::load(&path).unwrap().instances.remove(0),
+            key: 1,
+            slot: 0,
+            site: DropSite::RecycleBin,
+        };
+        assert!(bin.current(&path));
+        assert!(bin.site.allowed(true));
+        assert!(!bin.site.allowed(false));
+        let folder = serde_json::from_value(serde_json::json!({
+            "path":r"C:\作业","label":"回收站","folder":true
+        }))
+        .unwrap();
+        assert!(matches!(
+            DropSite::from_item(&folder),
+            Some(DropSite::Folder(_))
+        ));
+        layout.save(&path).unwrap();
+        assert!(!bin.current(&path));
+    }
+
+    #[test]
     fn real_shell_data_and_protected_slot_without_desktop_attachment() {
         use windows::Win32::{
             System::Ole::{OleInitialize, OleUninitialize},
@@ -781,7 +879,7 @@ mod tests {
             entry,
             key: 1,
             slot: 0,
-            path: folder,
+            site: DropSite::Folder(folder),
         };
         assert!(destination.current(&path));
         assert!(

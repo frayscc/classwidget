@@ -48,6 +48,7 @@ jobs:
             ~/.cargo/registry/index
             desktop/target/release
           key: cw-msvc-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/Cargo.toml') }}
+          restore-keys: cw-msvc-${{ runner.arch }}-
       - name: Build and verify x64 NSIS installer
         shell: pwsh
         id: setup

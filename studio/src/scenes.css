@@ -1,0 +1,103 @@
+.scene-library {
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+.scene-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(285px, 1fr);
+  align-items: center;
+  gap: clamp(18px, 3vw, 40px);
+}
+.scene-view {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  position: relative;
+  overflow: hidden;
+  height: 300px;
+  color: #fff;
+  background: radial-gradient(ellipse at 50% 95%, #436485, #193353 53%, #101c35);
+}
+.scene-view:is(.snow,.sparkle)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 10px 28px,#ffffffaa 1px,transparent 2px) 0 0 / 90px 120px,
+    radial-gradient(circle at 50px 14px,#cde7ffa6 .7px,transparent 1.4px) 0 0 / 77px 55px,
+    radial-gradient(circle at 15px 60px,#ffffff73 1.2px,transparent 2px) 0 0 / 129px 71px;
+}
+.scene-view canvas {
+  position: relative;
+  width: min(100%,300px);
+}
+.scene-view span {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 2px 7px;
+  background: #101c3599;
+  border-radius: 6px;
+  color: #d8eafc;
+  font-size: 12px;
+}
+.scene-inspector {
+  display: grid;
+  gap: 14px;
+  max-width: 430px;
+}
+.scene-inspector h2 {
+  font-size: 23px;
+  margin: 5px 0 0;
+}
+.scene-inspector p {
+  margin: 0;
+}
+.scene-inspector p:not(.error,.ok), .scene-list small {
+  color: var(--sub);
+}
+.scene-inspector a, .scene-inspector small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  color: var(--blue);
+  font-weight: 600;
+}
+.scene-inspector a:hover {
+  text-decoration: underline;
+}
+.scene-remove {
+  color: var(--red);
+}
+.scene-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 16px 0 10px;
+}
+.scene-heading h3 { margin: 0; }
+.scene-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,210px),1fr));
+  gap: 10px;
+}
+.scene-list button {
+  justify-content: start;
+  text-align: left;
+  gap: 12px;
+  padding: 12px;
+  font-weight: 600;
+}
+.scene-list span { flex: 1; }
+.scene-list small { display: block; font-weight: 400; }
+.scene-list button[aria-pressed=true] {
+  color: var(--blue);
+  background: var(--ice);
+  border-color: var(--blue);
+}
+@media (max-width: 900px) {
+  .scene-detail { grid-template-columns: minmax(0, 1fr); }
+  .scene-view { height: 240px; }
+  .scene-view canvas { width: min(100%, 240px); }
+}

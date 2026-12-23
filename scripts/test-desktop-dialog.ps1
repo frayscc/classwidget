@@ -3,7 +3,7 @@
 param([string]$Exe)
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
-if (!$Exe){ $Exe=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.10.4\ClassWidget.exe' }
+if (!$Exe){ $Exe=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.11.0\ClassWidget.exe' }
 $profileDir=Join-Path $projectRoot ('.local\desktop\dialog-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $profileDir | Out-Null
 $prior=$env:CLASSWIDGET_DATA_DIR

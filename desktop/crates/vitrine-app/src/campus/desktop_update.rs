@@ -1,7 +1,9 @@
 //! Anonymous metadata and installer download. No command can supply a URL,
-//! filename or command line. The host never executes the downloaded program.
+//! filename or command line. Only a separate authorized action can install.
+mod install;
 use super::{Campus, Scope, origin, service};
 use crate::security::campus_authorize;
+pub(crate) use install::installing;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,9 +26,10 @@ pub enum UpdateAction {
     Status,
     Check,
     Download { hash: String },
+    Install { hash: String },
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Release {
     version: String,
@@ -77,7 +80,7 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 fn job() -> std::sync::MutexGuard<'static, Option<Job>> {
     JOB.lock().unwrap_or_else(|e| e.into_inner())
 }
-fn agent(seconds: u64) -> ureq::Agent {
+pub(super) fn agent(seconds: u64) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
         .tls_config(
@@ -250,10 +253,9 @@ fn start(src: Source, confirmed: Option<(u64, String)>, automatic: bool) -> Resu
     let spawn = thread::Builder::new()
         .name("desktop-update".into())
         .spawn(move || {
-            let downloading = request.is_some();
-            let outcome = if let Some((epoch, item)) = request {
+            let outcome = if let Some((epoch, item)) = &request {
                 service()
-                    .and_then(|c| download(c, epoch, &src, &item))
+                    .and_then(|c| download(c, *epoch, &src, item))
                     .map(|()| None)
             } else {
                 check(&src.server)
@@ -271,11 +273,15 @@ fn start(src: Source, confirmed: Option<(u64, String)>, automatic: bool) -> Resu
                     j.offer = Some(item);
                     msg
                 }
-                Ok(None) if downloading => {
-                    j.ready = true;
-                    "已校验，请先从托盘退出，再运行安装包".into()
-                }
-                Ok(None) => "已是最新版本".into(),
+                Ok(None) => match request {
+                    Some((_, item)) => {
+                        let msg = format!("{} 已校验，更新后自动重启", item.version);
+                        j.offer = Some(item);
+                        j.ready = true;
+                        msg
+                    }
+                    None => "已是最新版本".into(),
+                },
                 Err(e) => e,
             };
         });
@@ -293,6 +299,7 @@ pub(super) fn dispatch(c: &Campus, epoch: u64, action: UpdateAction) -> Result<V
             UpdateAction::Status => {}
             UpdateAction::Check => start(src.clone(), None, false)?,
             UpdateAction::Download { hash } => start(src.clone(), Some((epoch, hash)), false)?,
+            UpdateAction::Install { hash } => install::start(src.clone(), epoch, &hash)?,
         }
         let jobs = job();
         let Some(j) = jobs.as_ref().filter(|j| j.source == src) else {

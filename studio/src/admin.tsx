@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { errorText, request, type Scenario, type Schema } from './api';
+import { errorText, mockMode, request, type Scenario, type Schema } from './api';
+import { SceneLibrary } from './scenes';
 import { Modal } from './components';
 
 type Command = { path: string; method?: string; body: unknown };
@@ -17,7 +18,7 @@ export function SchoolAdmin({
   refresh: () => Promise<unknown>;
 }) {
   const client = useQueryClient();
-  const [view, setView] = useState<'teachers' | 'classes'>('teachers');
+  const [view, setView] = useState<'teachers' | 'classes' | 'scenes'>('teachers');
   const [selected, setSelected] = useState('');
   const [teacher, setTeacher] = useState('');
   const [role, setRole] = useState<Schema<'Assignment'>['role']>('subject');
@@ -76,6 +77,11 @@ export function SchoolAdmin({
         <button aria-pressed={view === 'classes'} onClick={() => setView('classes')}>
           班级与任职
         </button>
+        {!mockMode && (
+          <button aria-pressed={view === 'scenes'} onClick={() => setView('scenes')}>
+            动态场景
+          </button>
+        )}
       </div>
       {(teachers.isError || classes.isError || memberships.isError || mutation.isError) && (
         <p role="alert" className="error">
@@ -87,7 +93,7 @@ export function SchoolAdmin({
           学校设置已保存。
         </p>
       )}
-      {view === 'teachers' ? (
+      {view === 'scenes' ? <SceneLibrary scenario={scenario} csrf={csrf} /> : view === 'teachers' ? (
         <>
           <form
             className="management-tools"

@@ -1,21 +1,25 @@
 ; ClassWidget per-user installation; keeps the Phase 05 private profile unchanged.
 Unicode true
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
+Var AutoUpdate
+Var StagedExe
 !ifndef SOURCE_DIR
-!define SOURCE_DIR "..\dist\ClassWidget-0.10.4"
+!define SOURCE_DIR "..\dist\ClassWidget-0.11.0"
 !endif
 !ifndef OUTPUT_DIR
 !define OUTPUT_DIR "..\dist"
 !endif
 Name "ClassWidget"
-OutFile "${OUTPUT_DIR}\ClassWidget-0.10.4-Setup.exe"
+OutFile "${OUTPUT_DIR}\ClassWidget-0.11.0-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\ClassWidget"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.10.4.0"
+VIProductVersion "0.11.0.0"
 VIAddVersionKey "ProductName" "ClassWidget"
 VIAddVersionKey "FileDescription" "ClassWidget installer"
-VIAddVersionKey "FileVersion" "0.10.4"
+VIAddVersionKey /LANG=1033 "ClassWidgetUpdate" "AutoInstall/1"
+VIAddVersionKey "FileVersion" "0.11.0"
 VIAddVersionKey "LegalCopyright" "ClassWidget contributors; based on Vitrine (MIT)"
 !define MUI_ICON "..\assets\classwidget\classwidget.ico"
 !define MUI_UNICON "..\assets\classwidget\classwidget.ico"
@@ -31,15 +35,71 @@ VIAddVersionKey "LegalCopyright" "ClassWidget contributors; based on Vitrine (MI
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 Function .onInit
+  StrCpy $AutoUpdate 0
+  IfSilent 0 manual
+  ${GetParameters} $0
+  StrCmp $0 "/S /CWUPDATE" 0 manual
+  ; Only update a registered per-user installation. Never force-stop another
+  ; process or use a user-provided destination for the automatic workflow.
+  ReadRegStr $INSTDIR HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "InstallLocation"
+  StrCmp $INSTDIR "" invalid
+  IfFileExists "$INSTDIR\ClassWidget.exe" 0 invalid
+  IfFileExists "$INSTDIR\Uninstall.exe" 0 invalid
+  StrCpy $AutoUpdate 1
+  StrCpy $2 300
+  waiting:
+    FindWindow $0 "ClassWidgetDesktopHost"
+    StrCmp $0 0 0 retry
+    ; The host window can disappear before a separate management window exits.
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\ClassWidget.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p.r1'
+    StrCmp $1 -1 retry
+    System::Call 'kernel32::CloseHandle(p r1)'
+    Goto done
+  retry:
+    Sleep 100
+    IntOp $2 $2 - 1
+    IntCmp $2 0 invalid invalid waiting
+  invalid:
+    MessageBox MB_OK|MB_ICONEXCLAMATION "更新未完成，请确认原安装位置，退出 ClassWidget 后重新运行安装包。"
+    SetErrorLevel 2
+    Abort
+  manual:
   FindWindow $0 "ClassWidgetDesktopHost"
   StrCmp $0 0 done
   MessageBox MB_OK "请先管理员解锁并正常退出 ClassWidget，再安装或更新。"
   Abort
   done:
 FunctionEnd
+Function .onInstSuccess
+  StrCmp $AutoUpdate 1 0 done
+  ClearErrors
+  Exec '"$INSTDIR\ClassWidget.exe" --background'
+  IfErrors 0 done
+  MessageBox MB_OK|MB_ICONEXCLAMATION "更新已完成，请从开始菜单打开 ClassWidget。"
+  done:
+FunctionEnd
+Function .onInstFailed
+  StrCmp $StagedExe "" +2
+  Delete "$StagedExe"
+  StrCmp $AutoUpdate 1 0 done
+  MessageBox MB_OK|MB_ICONEXCLAMATION "更新失败，请检查磁盘空间和安装目录权限后重新运行安装包。"
+  done:
+FunctionEnd
 Section
   SetOutPath "$INSTDIR"
-  File "${SOURCE_DIR}\ClassWidget.exe"
+  ; Extract first, then replace on the same volume. Leave the previous
+  ; executable usable if extraction or replacement fails.
+  ClearErrors
+  GetTempFileName $StagedExe "$INSTDIR"
+  IfErrors failed
+  File "/oname=$StagedExe" "${SOURCE_DIR}\ClassWidget.exe"
+  IfErrors failed
+  System::Call 'kernel32::MoveFileExW(w "$StagedExe", w "$INSTDIR\ClassWidget.exe", i 9) i.r1'
+  StrCmp $1 1 staged
+  failed:
+    Abort "无法替换 ClassWidget.exe"
+  staged:
+  StrCpy $StagedExe ""
   File "${SOURCE_DIR}\LICENSE-Vitrine.txt"
   File "${SOURCE_DIR}\LICENSE-ClassWidget.txt"
   File "${SOURCE_DIR}\README-使用说明.txt"
@@ -72,6 +132,7 @@ Section
   Delete "$INSTDIR\packs\teaching-0.9.0.vitrine"
   Delete "$INSTDIR\packs\teaching-0.9.1.vitrine"
   Delete "$INSTDIR\packs\teaching-0.10.0.vitrine"
+  Delete "$INSTDIR\packs\teaching-0.10.2.vitrine"
   File "${SOURCE_DIR}\packs\*.vitrine"
   SetOutPath "$INSTDIR"
   CreateDirectory "$SMPROGRAMS\ClassWidget"
@@ -79,7 +140,7 @@ Section
   CreateShortcut "$SMPROGRAMS\ClassWidget\卸载 ClassWidget.lnk" "$INSTDIR\Uninstall.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayName" "ClassWidget"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayVersion" "0.10.4"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayVersion" "0.11.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "Publisher" "ClassWidget"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayIcon" "$INSTDIR\ClassWidget.exe"

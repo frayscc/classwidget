@@ -18,6 +18,9 @@ pub(super) fn action(ui: &PanelWindow, action: &str) {
         "download" => UpdateAction::Download {
             hash: ui.get_update_hash().to_string(),
         },
+        "install" if ui.get_update_ready() && !ui.get_update_busy() => UpdateAction::Install {
+            hash: ui.get_update_hash().to_string(),
+        },
         "status" => UpdateAction::Status,
         _ => return,
     };

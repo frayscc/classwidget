@@ -11,6 +11,7 @@ name = "classwidget"
 path = "src/main.rs"
 
 [dependencies]
+png = "0.18.1"
 base64 = "0.23"
 rquickjs = "0.14.0"
 classroom-security = { path = "../classroom-security" }

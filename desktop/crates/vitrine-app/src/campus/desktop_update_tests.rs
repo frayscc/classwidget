@@ -212,6 +212,12 @@ fn download_ipc_in_private_process() {
         wait(&|| call(UpdateAction::Status).unwrap()["busy"] == false);
         assert_eq!(call(UpdateAction::Status).unwrap()["hash"], digest);
         assert!(
+            call(UpdateAction::Install {
+                hash: digest.clone(),
+            })
+            .is_err()
+        );
+        assert!(
             call(UpdateAction::Download {
                 hash: "wrong".into()
             })
@@ -231,6 +237,12 @@ fn download_ipc_in_private_process() {
         if attempt == 0 {
             assert_eq!(fs::read(&file).unwrap(), data);
             assert_eq!(call(UpdateAction::Status).unwrap()["ready"], true);
+            assert_eq!(call(UpdateAction::Status).unwrap()["hash"], digest);
+            for hash in ["wrong".to_owned(), digest.clone()] {
+                // Even with the right hash, HTTP mock content can never execute.
+                assert!(call(UpdateAction::Install { hash }).is_err());
+            }
+            assert!(!installing());
             fs::remove_file(&file).unwrap();
         }
         assert!(updates.read_dir().unwrap().next().is_none());

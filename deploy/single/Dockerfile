@@ -6,6 +6,7 @@ COPY studio/index.html studio/tsconfig.json ./
 COPY studio/src/ ./src/
 COPY src/ /project/src/
 COPY contracts/phase10/timetable-model.* contracts/phase10/countdown-model.* /project/contracts/phase10/
+COPY contracts/phase10/scene-model.* /project/contracts/phase10/
 RUN VITE_STUDIO_MODE=production VITE_STUDIO_HISTORICAL_CORRECTIONS=1 npm run build && test -s dist/index.html
 
 FROM node:24-bookworm-slim AS api
@@ -31,6 +32,8 @@ COPY --from=api /project/server/dist ./dist
 COPY --from=api /project/contracts/phase10/node_modules ../contracts/phase10/node_modules
 COPY contracts/phase10/campus.mjs contracts/phase10/mock-import.mjs contracts/phase10/rules.mjs contracts/phase10/validation.mjs contracts/phase10/openapi.json contracts/phase10/events.schema.json ../contracts/phase10/
 COPY contracts/phase10/attendance.mjs contracts/phase10/announcements.mjs contracts/phase10/timetable-model.mjs contracts/phase10/countdown-model.mjs ../contracts/phase10/
+COPY contracts/phase10/scene-model.mjs ../contracts/phase10/
+COPY assets/scenes/christmas.json ../assets/scenes/
 COPY src/countdown/ ../src/countdown/
 COPY src/schedule/ ../src/schedule/
 COPY --from=studio /project/studio/dist/ ../studio/

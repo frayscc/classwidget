@@ -13,14 +13,14 @@ import { resolveScheduleSettings, sampleData } from "../src/schedule/defaults.ts
 
 const readBundle = (id: string) => readFileSync(new URL(`../dist/widgets/${id}/index.js`, import.meta.url), "utf8");
 
-test("unified manifest and packed .vitrine archive contain all 9 classroom widgets", () => {
+test("unified manifest and packed .vitrine archive contain all 10 classroom widgets", () => {
   const manifest = JSON.parse(readFileSync(new URL("../vitrine.json", import.meta.url), "utf8"));
   assert.equal(manifest.id, "dev.classwidget.teaching");
-  assert.equal(manifest.version, "0.10.2");
-  assert.equal(manifest.widgets.length, 9);
+  assert.equal(manifest.version, "0.11.0");
+  assert.equal(manifest.widgets.length, 10);
   assert.deepEqual(
     manifest.widgets.map((w: any) => w.id),
-    ["school-calendar", "countdown", "schedule", "duty", "attendance", "announcement", "flip-clock", "shortcuts", "weather"],
+    ["school-calendar", "countdown", "schedule", "duty", "attendance", "announcement", "flip-clock", "shortcuts", "weather", "scene"],
   );
   const expectedMax: Record<string, [number, number]> = {
     "school-calendar": [8, 6],
@@ -32,6 +32,7 @@ test("unified manifest and packed .vitrine archive contain all 9 classroom widge
     "flip-clock": [24, 10],
     shortcuts: [16, 12],
     weather: [10, 8],
+    scene: [12, 12],
   };
   const seenSettings = new Set<string>();
   const seenPreviews = new Set<string>();
@@ -47,11 +48,11 @@ test("unified manifest and packed .vitrine archive contain all 9 classroom widge
     assert.ok(existsSync(new URL(`../${w.preview}`, import.meta.url)), w.preview);
   }
 
-  const archiveUrl = new URL("../teaching-0.10.2.vitrine", import.meta.url);
-  assert.ok(existsSync(archiveUrl), "teaching-0.10.2.vitrine should be packed");
+  const archiveUrl = new URL("../teaching-0.11.0.vitrine", import.meta.url);
+  assert.ok(existsSync(archiveUrl), "teaching-0.11.0.vitrine should be packed");
   const files = unzipSync(readFileSync(archiveUrl));
   const packedManifest = JSON.parse(Buffer.from(files["vitrine.json"]).toString("utf8"));
-  assert.equal(packedManifest.widgets.length, 9);
+  assert.equal(packedManifest.widgets.length, 10);
   assert.equal(packedManifest.version,manifest.version);
   assert.equal(Buffer.from(files["README.md"]).toString("utf8"),
     readFileSync(new URL("../docs/phase21/client-guide.txt", import.meta.url),"utf8"));

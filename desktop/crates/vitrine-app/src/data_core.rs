@@ -2635,6 +2635,7 @@ pub(crate) fn hidden_setting(package: &str, widget: &str, key: &str) -> bool {
                     | "showNames"
             ),
             "shortcuts" => key == "showNames",
+            "scene" => matches!(key, "sceneId" | "animate"),
             "flip-clock" => matches!(key, "showSeconds" | "animate"),
             "announcement" => matches!(key, "showPinnedBadge" | "showExpiry" | "pinnedOnly"),
             _ => false,

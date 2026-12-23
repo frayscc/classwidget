@@ -19,7 +19,7 @@ function Invoke-Baseline([string[]]$Arguments) {
 }
 $testHost = $null
 try {
-    foreach ($package in @('teaching-0.10.2.vitrine')) {
+    foreach ($package in @('teaching-0.11.0.vitrine')) {
         $packagePath = Join-Path $projectRoot $package
         if (-not (Test-Path -LiteralPath $packagePath)) { throw "Missing package: $package. Run npm run pack." }
         $install = Invoke-Baseline -Arguments @('install',$packagePath)

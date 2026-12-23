@@ -125,6 +125,14 @@ impl Item {
         matches!(self.kind(), "folder" | "web")
     }
 
+    // A renamed folder, local path or website must never become a recycle target.
+    pub(crate) fn is_recycle_bin(&self) -> bool {
+        self.special == Some(Special::Recycle)
+            && !self.folder
+            && self.path.is_empty()
+            && self.stamp.is_none()
+    }
+
     pub fn description(&self) -> &str {
         match self.special {
             Some(Special::Computer) => "此电脑",

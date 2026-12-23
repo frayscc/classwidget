@@ -6,6 +6,8 @@ import {Runtime} from "./runtime.js";
 import {digest} from "../../contracts/phase10/campus.mjs";
 import type {Scope} from "./campus-state.js";
 import {serveDesktopUpdate} from "./desktop-update.js";
+import {SceneLibrary, SceneError} from "./scenes.js";
+import {sceneBytes} from "../../contracts/phase10/scene-model.mjs";
 
 class RequestFailure extends Error {
   constructor(readonly status:number, readonly code:string, readonly reason:string) {super(reason);}
@@ -86,6 +88,7 @@ export class RateLimit {
 
 @Controller()
 export class CampusController {
+  private scenes?:SceneLibrary;
   constructor(private runtime:Runtime,private limiter:RateLimit) {}
 
   @Get("health/live")
@@ -107,7 +110,8 @@ export class CampusController {
       if (req.url?.startsWith("/api/v1/desktop-updates/")) {
         return await serveDesktopUpdate(req,res,this.runtime.config.releases);
       }
-      const limit=setup?4096:1_000_000;
+      const scene=req.url?.match(/^\/api\/v1\/scenes(?:\/([a-z0-9-]{1,64}))?$/);
+      const limit=setup?4096:scene?sceneBytes:1_000_000;
       const chunks:Buffer[]=[];
       let size=0;
       if (Number(req.headers["content-length"])>limit) throw new RequestFailure(422,"INVALID_INPUT","BODY_TOO_LARGE");
@@ -136,6 +140,29 @@ export class CampusController {
         res.end(JSON.stringify(this.runtime.installation()));
         return;
       }
+      if (scene) {
+        const dir=this.runtime.config.dataDir;
+        if (!dir) return sendError(res,404,"NOT_FOUND","NOT_FOUND");
+        const id=scene[1];
+        const library=this.scenes??=new SceneLibrary(dir);
+        const headers={"Content-Type":"application/json","Cache-Control":"no-store"};
+        if (req.method==="GET") {
+          const bytes=id?library.get(id):Buffer.from(JSON.stringify(library.list()));
+          res.writeHead(200,{...headers,"Content-Length":bytes.length});
+          res.end(bytes);
+          return;
+        }
+        if (req.method!==(id?"DELETE":"POST")) return sendError(res,405,"METHOD_NOT_ALLOWED","METHOD_NOT_ALLOWED");
+        if (!id && req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase()!=="application/json")
+          return sendError(res,415,"INVALID_INPUT","JSON_REQUIRED");
+        // Finish the authorization transaction before changing the file library.
+        const status=await this.runtime.run(engine=>engine.authorizeSchoolAdmin(req),{});
+        if (status!==200) throw new RequestFailure(status,"FORBIDDEN","ADMIN_REQUIRED");
+        const result=id?library.remove(id):library.add(Buffer.concat(chunks));
+        res.writeHead(id?204:201,headers);
+        res.end(result?JSON.stringify(result):undefined);
+        return;
+      }
       const command=Object.assign(Readable.from(chunks),{url:req.url,headers:req.headers,method:req.method}) as IncomingMessage;
       const scope=commandScope(req,chunks);
       if (scope) scope.operationId=operationId(req,chunks);
@@ -158,6 +185,7 @@ export class CampusController {
       if (res.destroyed) return;
       if (res.headersSent) {res.destroy();return;}
       if (error instanceof RequestFailure) return sendError(res,error.status,error.code,error.reason);
+      if (error instanceof SceneError) return sendError(res,error.status,"BUSINESS_RULE",error.message);
       console.error("Campus request rolled back");
       sendError(res,503,"TEMPORARY_FAILURE","CAMPUS_UNAVAILABLE");
     }

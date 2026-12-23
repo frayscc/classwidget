@@ -121,6 +121,12 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     return {session};
   };
   const originOk = req => req.headers.origin === (allowedOrigin ?? "http://" + req.headers.host);
+  // School-level file mutations use the same live teacher session as Studio.
+  function authorizeSchoolAdmin(req) {
+    const session=teacherSession(req);
+    if (bearer(req) || !session?.teacher?.active || session.teacher.disabled) return 401;
+    return session.teacher.schoolAdmin && originOk(req) && req.headers["x-csrf-token"]===session.csrf ? 200 : 403;
+  }
   const roleFor = (session,c) => session?.teacher.assignments.get(c?.classId);
   const grantEpoch=(session,c)=>session?.teacher.assignmentEpoch?.get(c?.classId) ?? 0;
   const roleAllows = (session,c,cap) => {
@@ -1312,7 +1318,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       challenges,importStages});
   }
   const resetPresence=()=>{for (const binding of devices.values()) disconnect(binding.bindingId);};
-  return {server,dispatch,socketIdentity,disconnect,resetPresence,prune,dueDutyClasses,settleDuty,checkpoint,close:async()=>{
+  return {server,dispatch,authorizeSchoolAdmin,socketIdentity,disconnect,resetPresence,prune,dueDutyClasses,settleDuty,checkpoint,close:async()=>{
     for (const ws of wss.clients) ws.terminate();
     await new Promise(resolve=>server.close(resolve));
   }};

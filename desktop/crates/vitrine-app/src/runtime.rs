@@ -177,6 +177,7 @@ struct Live {
     /// Last serialized settings sent to QuickJS (used to skip redundant dispatches).
     last_settings: String,
     weather_revision: u64,
+    scene_revision: u64,
     campus_badge: Option<String>,
     placeholder: Option<&'static str>,
     campus_active: bool,
@@ -272,6 +273,7 @@ pub struct Runtime {
     /// Blurred wallpapers for `backdropFilter`, shared by all widgets.
     paper: crate::paper::Paper,
     weather: crate::paper::weather::Feed,
+    scenes: crate::miniature::Feed,
     backdrops: BackdropCache,
     wallpaper_timer: bool,
     /// Widget count at the last backdrop sweep.
@@ -357,6 +359,7 @@ impl Runtime {
             dev_stamp: DEV_DIR.get().and_then(|d| tree_stamp(d)),
             paper: Default::default(),
             weather: Default::default(),
+            scenes: Default::default(),
             backdrops: BackdropCache::new(),
             wallpaper_timer: false,
             swept_count: 0,
@@ -631,6 +634,7 @@ impl Runtime {
                 live.announcements = None;
                 live.attendance = None;
                 live.weather_revision = 0;
+                live.scene_revision = 0;
                 live.pressed = None;
                 live.entry = entry;
             } else {
@@ -813,6 +817,7 @@ impl Runtime {
                     appear: true,
                     last_settings: settings,
                     weather_revision: 0,
+                    scene_revision: 0,
                     campus_badge: None,
                     placeholder: None,
                     campus_active: false,
@@ -968,6 +973,12 @@ impl Runtime {
     /// Handles queued work, runs scripts and paints. Returns how long the loop may sleep.
     fn tick(&mut self) -> u32 {
         mark(Stage::Authority);
+        if crate::campus::installing() {
+            // Close session-bound windows and use the normal host shutdown path.
+            crate::security::lock();
+            self.quit = true;
+            return 0;
+        }
         let sampled = crate::security::ui_epoch();
         let epoch = sampled.ok().flatten();
         if self.roll_call.as_ref().is_some_and(|r| {
@@ -1108,6 +1119,9 @@ impl Runtime {
             coords,
         );
         timeout = timeout.min(self.weather.timeout());
+        if !paused {
+            timeout = timeout.min(self.scenes.poll(self.widgets.iter().map(|w| &w.entry)));
+        }
         if paper_changed {
             self.refresh_wallpapers(true);
         }
@@ -1184,7 +1198,9 @@ impl Runtime {
             let mut placeholder = waiting_message(&live.entry, &presentation, attendance_supported);
             let weather = live.entry.package == crate::data_core::TEACHING_PACKAGE
                 && live.entry.widget == "weather";
-            if (weather && live.weather_revision != self.weather.revision)
+            let scene = crate::miniature::is_scene(&live.entry);
+            if (scene && live.scene_revision != self.scenes.revision)
+                || (weather && live.weather_revision != self.weather.revision)
                 || live.timetable.as_ref() != timetable
                 || live.dates.as_ref() != dates
                 || live.announcements != announcements
@@ -1192,14 +1208,18 @@ impl Runtime {
             {
                 let pkg =
                     resolve_package_in(&self.packages, &live.entry.package, &live.entry.widget);
-                let (settings, badge) = if weather {
+                let (settings, badge) = if weather || scene {
                     let mut settings = crate::data_core::widget_settings(
                         pkg,
                         &live.entry,
                         &self.empty,
                         &self.calendar_day,
                     );
-                    settings.insert("_weather".into(), self.weather.payload.clone());
+                    if scene {
+                        settings.insert("_scene".into(), self.scenes.payload(&live.entry));
+                    } else {
+                        settings.insert("_weather".into(), self.weather.payload.clone());
+                    }
                     (Value::Object(settings).to_string(), None)
                 } else if let Some(view) = attendance {
                     let mut settings = crate::data_core::widget_settings(
@@ -1249,6 +1269,7 @@ impl Runtime {
                     live.last_settings = settings;
                     live.attendance = attendance.cloned();
                     live.weather_revision = self.weather.revision;
+                    live.scene_revision = self.scenes.revision;
                     live.timetable = timetable.cloned();
                     live.dates = dates.cloned();
                     live.announcements = announcements;
@@ -2328,7 +2349,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.10.4\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.11.0\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,

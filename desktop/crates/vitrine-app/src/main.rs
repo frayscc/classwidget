@@ -16,6 +16,7 @@ mod instance;
 mod layout_recovery;
 mod liveness;
 mod logger;
+mod miniature;
 mod net;
 mod panel;
 mod paper;
@@ -36,7 +37,7 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.10.4
+    "ClassWidget 0.11.0
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -307,7 +308,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.10.4 (Vitrine engine {})",
+                "ClassWidget 0.11.0 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -387,7 +388,7 @@ fn main() {
                 }
             }
             log::info!(
-                "ClassWidget 0.10.4 (engine {}) starting",
+                "ClassWidget 0.11.0 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {

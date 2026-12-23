@@ -1,7 +1,7 @@
 {
   "id": "dev.classwidget.teaching",
   "name": "ClassWidget 教学组件",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "author": "ClassWidget",
   "description": "面向教室大屏的统一教学组件套件：教学周历、倒计时、课程表、值日、考勤、班级公告、翻页时钟、快捷方式与天气",
   "minEngine": "2.0.0",
@@ -148,6 +148,18 @@
         "max": [10, 8]
       },
       "variants": [[2, 2], [4, 2], [4, 4], [6, 4], [6, 6]],
+      "interactive": false,
+      "permissions": []
+    },
+    {
+      "id": "scene",
+      "name": "动态场景",
+      "description": "选择校内场景，在桌面显示三维微景观。",
+      "entry": "src/scene/index.tsx",
+      "settings": "src/scene/settings.json",
+      "preview": "assets/previews/scene.png",
+      "size": { "default": [5, 5], "min": [2, 2], "max": [12, 12] },
+      "variants": [[2, 2], [4, 4], [5, 5], [8, 8], [12, 12]],
       "interactive": false,
       "permissions": []
     }

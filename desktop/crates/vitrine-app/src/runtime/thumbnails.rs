@@ -49,7 +49,7 @@ impl Request {
             let local = live.entry.package == crate::data_core::TEACHING_PACKAGE
                 && matches!(
                     live.entry.widget.as_str(),
-                    "shortcuts" | "flip-clock" | "weather"
+                    "shortcuts" | "flip-clock" | "weather" | "scene"
                 );
             if !(local || is_teaching_widget(&live.entry.package, &live.entry.widget))
                 || !self.ids.contains(&live.entry.id)

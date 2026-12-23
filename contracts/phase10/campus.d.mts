@@ -6,6 +6,7 @@ export interface BrowserIdentity { kind: "teacher"; teacherId: string; classes: 
 export interface DeviceIdentity { kind: "device"; classId: string; bindingId: string; generation: number }
 export interface Signal { kind: string; classId: string; bindingId?: string; generation?: number }
 export interface Engine {
+  authorizeSchoolAdmin(req: {headers: IncomingHttpHeaders}): 200|401|403;
   dispatch(req: IncomingMessage, res: Pick<ServerResponse, "setHeader" | "writeHead" | "end">): Promise<void>;
   checkpoint(): CampusState;
   socketIdentity(req: {headers: IncomingHttpHeaders}, heartbeat?: boolean): BrowserIdentity | DeviceIdentity;

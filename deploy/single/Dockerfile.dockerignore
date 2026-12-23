@@ -41,6 +41,9 @@
 !deploy/
 !deploy/single/
 !deploy/single/start.sh
+!assets/
+!assets/scenes/
+!assets/scenes/christmas.json
 !release/
 !release/windows-x64/
 !release/windows-x64/manifest.json

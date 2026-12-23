@@ -1,0 +1,98 @@
+[
+  {
+    "title": "动态场景",
+    "settings": {
+      "sceneId": { "type": "string", "label": "选择场景", "default": "christmas", "pattern": "^(christmas|[a-f0-9]{64})$" },
+      "animate": { "type": "boolean", "label": "播放动画", "default": true }
+    }
+  },
+
+  {
+    "title": "视觉设置",
+    "settings": {
+      "theme": {
+        "type": "string",
+        "label": "主题",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "自动 · 跟随 Windows"
+          },
+          {
+            "value": "light",
+            "label": "浅色 · 深色文字"
+          },
+          {
+            "value": "dark",
+            "label": "深色 · 浅色文字"
+          }
+        ]
+      },
+      "material": {
+        "type": "string",
+        "label": "背景材质",
+        "default": "transparent",
+        "options": [
+          {
+            "value": "neutral",
+            "label": "Apple Neutral · 中性"
+          },
+          {
+            "value": "tinted",
+            "label": "Tinted · 淡彩"
+          },
+          {
+            "value": "colorful",
+            "label": "Apple Colorful · 彩色"
+          },
+          { "value": "glass", "label": "液态玻璃 · 半透明" },
+          { "value": "transparent", "label": "透明 · 无底色" }
+        ]
+      },
+      "color": {
+        "type": "string",
+        "label": "强调色",
+        "default": "indigo",
+        "options": [
+          {"value": "red-bright", "label": "朱砂"},
+          {"value": "orange-bright", "label": "蜜橘"},
+          {"value": "yellow-bright", "label": "柠黄"},
+          {"value": "green-bright", "label": "青叶"},
+          {"value": "teal-bright", "label": "碧海"},
+          {"value": "blue-bright", "label": "天蓝"},
+          {"value": "indigo-bright", "label": "鸢尾"},
+          {"value": "purple-bright", "label": "兰紫"},
+          {"value": "pink-bright", "label": "蔷薇"},
+          {"value": "red", "label": "红色"},
+          {"value": "orange", "label": "橙色"},
+          {"value": "yellow", "label": "黄色"},
+          {"value": "green", "label": "绿色"},
+          {"value": "teal", "label": "青色"},
+          {"value": "blue", "label": "蓝色"},
+          {"value": "indigo", "label": "靛蓝"},
+          {"value": "purple", "label": "紫色"},
+          {"value": "pink", "label": "粉色"},
+          {"value": "red-muted", "label": "砖红"},
+          {"value": "orange-muted", "label": "陶土"},
+          {"value": "yellow-muted", "label": "麦穗"},
+          {"value": "green-muted", "label": "松柏"},
+          {"value": "teal-muted", "label": "湖石"},
+          {"value": "blue-muted", "label": "雾蓝"},
+          {"value": "indigo-muted", "label": "岩蓝"},
+          {"value": "purple-muted", "label": "紫灰"},
+          {"value": "pink-muted", "label": "藕荷"},
+          {"value": "red-deep", "label": "石榴"},
+          {"value": "orange-deep", "label": "琥珀"},
+          {"value": "yellow-deep", "label": "金棕"},
+          {"value": "green-deep", "label": "墨玉"},
+          {"value": "teal-deep", "label": "深潭"},
+          {"value": "blue-deep", "label": "深海"},
+          {"value": "indigo-deep", "label": "藏青"},
+          {"value": "purple-deep", "label": "桑葚"},
+          {"value": "pink-deep", "label": "莓果"}
+        ]
+      }
+    }
+  }
+]

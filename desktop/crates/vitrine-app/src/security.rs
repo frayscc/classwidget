@@ -641,7 +641,7 @@ pub(crate) fn install_official_suite(epoch: u64) -> Result<(), String> {
         m.authorize(Session::from_id(epoch)).map_err(error)?;
         a.data_dir.join("packages")
     };
-    let bytes = include_bytes!("../../../../teaching-0.10.2.vitrine");
+    let bytes = include_bytes!("../../../../teaching-0.11.0.vitrine");
     let prepared = package::prepare_reader(std::io::Cursor::new(bytes.as_slice()), &dir)
         .map_err(|e| e.to_string())?;
     commit_install(authority, Some(epoch), prepared, false).map(|_| ())
@@ -795,7 +795,7 @@ mod tests {
     fn upgrade_preserves_layout_bytes_and_never_restores_over_live_edits() {
         let (sandbox, auth, password) = fixture();
         let path = sandbox.0.join("layout.json");
-        let snapshot = sandbox.0.join("layout.json.before-0.10.4.bak");
+        let snapshot = sandbox.0.join("layout.json.before-0.11.0.bak");
         let raw = if let Some(source) = std::env::var_os("CW_TEST_UPGRADE_LAYOUT") {
             std::fs::read(source).unwrap()
         } else {

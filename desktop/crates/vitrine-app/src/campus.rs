@@ -13,6 +13,7 @@ mod desktop_update;
 pub use actions::{card_available, card_date, card_identity, card_nominate, card_skip};
 pub use dates::DateView;
 pub use desktop_update::UpdateAction;
+pub(crate) use desktop_update::installing;
 pub(crate) mod badge;
 mod migration;
 mod protocol;
@@ -36,6 +37,14 @@ use std::{
 };
 
 static CAMPUS: OnceLock<Arc<Campus>> = OnceLock::new();
+
+pub(crate) fn scene_agent(seconds: u64) -> ureq::Agent {
+    desktop_update::agent(seconds)
+}
+pub(crate) fn scene_origin() -> Option<String> {
+    let s = CAMPUS.get()?.state.try_lock().ok()?;
+    Some(origin(&s.stored.server).unwrap_or_default())
+}
 
 pub fn start(root: PathBuf) {
     let campus = Arc::new(Campus::new(root));

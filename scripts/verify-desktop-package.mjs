@@ -48,7 +48,7 @@ assert.deepEqual(manifest.widgets.map(w=>w.id).sort(),widgets.map(w=>w.id).sort(
 for (const widget of manifest.widgets) assert(bundle[widget.entry]?.length, widget.id);
 // Existing 0.10.2 installations keep their teaching suite. The host compares
 // shortcut code byte for byte before allowing it to run while locked.
-if (version === '0.10.2') {
+if (['0.10.2','0.11.0'].includes(version)) {
   assert.equal(digest(bundle['widgets/shortcuts/index.js']),
     '3ffcd571772b8cf8500fe16f5fb1d5b0942bef46a87a44d228760825e1051f8d',
     'Shortcut script changed without a teaching suite upgrade');
@@ -58,7 +58,7 @@ compare(bundle['README.md'],guide,'Embedded guide');
 const setupGuide = readFileSync(join(stage,'README-使用说明.txt'),'utf8').replace(/^\uFEFF/,'');
 assert(setupGuide.startsWith('ClassWidget '+desktopVersion+' '));
 assert(setupGuide.endsWith(guide.toString('utf8').split('首次使用').at(-1)));
-assert(setupGuide.includes('layout.json.before-0.10.4.bak'));
+assert(setupGuide.includes('layout.json.before-0.11.0.bak'));
 for (const [path, data] of [[name+'/ClassWidget.exe',exe],
   [setupName,installer], [name+'/packs/'+pack,teaching]]) {
   console.log(digest(data)+'  '+path);

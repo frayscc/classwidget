@@ -33,6 +33,9 @@ await fetchLocal("/api/v1/installation",201,{username:"ci",token:env.CW_SETUP_TO
 const legacy="/app/data/updates/windows-x64";
 await mkdir(legacy,{recursive:true});
 await writeFile(legacy+"/manifest.json","legacy fixture",{flag:"wx"});
+const [tree]=JSON.parse(await fetchLocal("/api/v1/scenes",200)).scenes;
+assert.equal(tree.id,"christmas");
+assert.equal(createHash("sha256").update(await fetchLocal("/api/v1/scenes/christmas",200)).digest("hex"),tree.sha256);
 const manifest=JSON.parse(await fetchLocal(api+"latest",200));
 assert.equal(manifest.version,env.EXPECTED_VERSION);
 assert.equal(manifest.sha256,env.EXPECTED_SHA256);
