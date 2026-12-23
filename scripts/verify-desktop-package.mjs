@@ -58,7 +58,7 @@ compare(bundle['README.md'],guide,'Embedded guide');
 const setupGuide = readFileSync(join(stage,'README-使用说明.txt'),'utf8').replace(/^\uFEFF/,'');
 assert(setupGuide.startsWith('ClassWidget '+desktopVersion+' '));
 assert(setupGuide.endsWith(guide.toString('utf8').split('首次使用').at(-1)));
-assert(setupGuide.includes('layout.json.before-0.10.3.bak'));
+assert(setupGuide.includes('layout.json.before-0.10.4.bak'));
 for (const [path, data] of [[name+'/ClassWidget.exe',exe],
   [setupName,installer], [name+'/packs/'+pack,teaching]]) {
   console.log(digest(data)+'  '+path);
