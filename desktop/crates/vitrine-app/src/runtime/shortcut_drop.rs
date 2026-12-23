@@ -215,7 +215,7 @@ pub(super) fn arm(rt: &mut Runtime, i: usize, pt: POINT) {
         .routing
         .read()
         .ok()
-        .and_then(|r| clip(rect, pt, &r.icons.rects))
+        .and_then(|r| clip(rect, pt, r.icons.visible_rects()))
     else {
         return;
     };

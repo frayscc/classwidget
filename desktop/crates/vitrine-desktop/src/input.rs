@@ -87,6 +87,8 @@ pub struct Target {
 #[derive(Default)]
 pub struct RoutingState {
     pub targets: Vec<Target>,
+    /// Shell view of the attached layer (Progman or WorkerW).
+    pub desktop_view: isize,
     pub icons: IconMap,
     /// Set while edit mode or a menu owns the pointer.
     pub suspended: bool,

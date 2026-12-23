@@ -898,6 +898,7 @@ impl Runtime {
     pub(crate) fn update_routing(&self) {
         let unlocked = crate::security::ui_epoch().ok().flatten().is_some();
         if let Ok(mut r) = self.routing.write() {
+            r.desktop_view = self.layer.map_or(0, |layer| layer.def_view.0 as isize);
             r.targets = self
                 .widgets
                 .iter()
@@ -3188,16 +3189,17 @@ fn start_icon_poller(routing: Arc<RwLock<RoutingState>>) {
         .spawn(move || unsafe {
             use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
             use windows::Win32::UI::WindowsAndMessaging::{
-                FindWindowExW, FindWindowW, GetCursorPos, WindowFromPoint,
+                FindWindowExW, GetCursorPos, WindowFromPoint,
             };
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let mut view = None;
             let mut last = Instant::now() - Duration::from_secs(60);
             loop {
                 std::thread::sleep(Duration::from_millis(500));
-                if routing.read().map(|r| r.targets.is_empty()).unwrap_or(true) {
-                    continue;
-                }
+                let desktop_view = match routing.read() {
+                    Ok(r) if !r.targets.is_empty() && r.desktop_view != 0 => r.desktop_view,
+                    _ => continue,
+                };
                 let mut pt = POINT::default();
                 let _ = GetCursorPos(&mut pt);
                 let class = vitrine_desktop::util::class_name(WindowFromPoint(pt));
@@ -3218,14 +3220,14 @@ fn start_icon_poller(routing: Arc<RwLock<RoutingState>>) {
                     view = vitrine_desktop::icons::desktop_folder_view().ok();
                 }
                 let Some(v) = &view else { continue };
-                let progman = FindWindowW(w!("Progman"), None).unwrap_or_default();
-                let def_view = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None)
-                    .unwrap_or_default();
+                let def_view = HWND(desktop_view as *mut _);
                 let list = FindWindowExW(Some(def_view), None, w!("SysListView32"), None)
                     .unwrap_or_default();
                 match vitrine_desktop::icons::read_icon_map(v, list) {
                     Ok(map) => {
-                        if let Ok(mut r) = routing.write() {
+                        if let Ok(mut r) = routing.write()
+                            && r.desktop_view == desktop_view
+                        {
                             r.icons = map;
                         }
                     }

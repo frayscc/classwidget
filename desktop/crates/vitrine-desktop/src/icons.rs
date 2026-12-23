@@ -13,17 +13,33 @@ use windows::Win32::UI::Shell::{
     CSIDL_DESKTOP, IEnumIDList, IFolderView, IShellBrowser, IShellWindows, SID_STopLevelBrowser,
     SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
 };
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, IsWindowVisible};
 use windows::core::Interface;
 
 /// Screen-space rectangles of every desktop icon.
 #[derive(Clone, Debug, Default)]
 pub struct IconMap {
     pub rects: Vec<RECT>,
+    list: isize,
 }
 
 impl IconMap {
+    /// Explorer retains all icon positions when "Show desktop icons" is off.
+    /// Check the actual list at input time so showing it again immediately
+    /// restores protection, without waiting for the next COM refresh.
+    pub fn visible_rects(&self) -> &[RECT] {
+        let list = HWND(self.list as *mut _);
+        let hidden = !list.is_invalid()
+            && unsafe { !IsWindowVisible(list).as_bool() && IsWindow(Some(list)).as_bool() };
+        self.rects_if_visible(!hidden)
+    }
+
+    fn rects_if_visible(&self, visible: bool) -> &[RECT] {
+        if visible { &self.rects } else { &[] }
+    }
+
     pub fn hit(&self, pt: POINT) -> bool {
-        self.rects
+        self.visible_rects()
             .iter()
             .any(|r| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom)
     }
@@ -77,6 +93,30 @@ pub fn read_icon_map(view: &IFolderView, list_view: HWND) -> windows::core::Resu
             }
             CoTaskMemFree(Some(pidl[0] as *const _));
         }
-        Ok(IconMap { rects })
+        Ok(IconMap {
+            rects,
+            list: list_view.0 as isize,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hiding_icons_does_not_destroy_their_protected_rectangles() {
+        let mut map = IconMap::default();
+        map.rects.push(RECT {
+            left: 36,
+            top: 78,
+            right: 240,
+            bottom: 1362,
+        });
+        assert!(map.rects_if_visible(false).is_empty());
+        assert_eq!(map.rects_if_visible(true).len(), 1);
+        // Unknown handles are not evidence that the user hid the icons.
+        assert!(map.hit(POINT { x: 138, y: 720 }));
+        assert!(!map.hit(POINT { x: 240, y: 720 }));
     }
 }
