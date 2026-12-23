@@ -36,7 +36,7 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.10.2
+    "ClassWidget 0.10.3
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -307,7 +307,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.10.2 (Vitrine engine {})",
+                "ClassWidget 0.10.3 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -387,7 +387,7 @@ fn main() {
                 }
             }
             log::info!(
-                "ClassWidget 0.10.2 (engine {}) starting",
+                "ClassWidget 0.10.3 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {

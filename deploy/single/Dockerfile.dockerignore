@@ -41,3 +41,7 @@
 !deploy/
 !deploy/single/
 !deploy/single/start.sh
+!release/
+!release/windows-x64/
+!release/windows-x64/manifest.json
+!release/windows-x64/ClassWidget-*-Setup.exe

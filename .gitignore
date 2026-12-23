@@ -19,6 +19,7 @@ desktop/target-*/
 desktop/dist/
 desktop/*.exe
 .local/
+/release/
 desktop/.env
 desktop/.env.*
 

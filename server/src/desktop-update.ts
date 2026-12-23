@@ -8,13 +8,12 @@ const version=/^(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/;
 
 // Only a fixed pair of GET routes, never publish data/ as a static directory.
 // No enrollment secrets or cookies needed. The publisher controls the files.
-export async function serveDesktopUpdate(req:IncomingMessage,res:ServerResponse,dataDir?:string) {
+export async function serveDesktopUpdate(req:IncomingMessage,res:ServerResponse,updates?:string) {
   res.setHeader("Cache-Control","no-store");
   function end(status:number) {res.writeHead(status);res.end();}
   if (req.method!=="GET") return end(405);
   const manifest=req.url===prefix+"latest";
-  if (!dataDir || (!manifest && !/^\/api\/v1\/desktop-updates\/windows-x64\/[a-f0-9]{64}\.exe$/.test(req.url??""))) return end(404);
-  const updates=join(dataDir,"updates");
+  if (!updates || (!manifest && !/^\/api\/v1\/desktop-updates\/windows-x64\/[a-f0-9]{64}\.exe$/.test(req.url??""))) return end(404);
   const dir=join(updates,"windows-x64");
   const file=join(dir,"manifest.json");
   try {

@@ -9,7 +9,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2);
-const exe=path.resolve(args.includes('--exe')?args[args.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.10.2/ClassWidget.exe'));
+const exe=path.resolve(args.includes('--exe')?args[args.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.10.3/ClassWidget.exe'));
 const uiPause=args.includes('--ui-pause'), idle=args.includes('--idle'), noEdit=args.includes('--no-edit');
 const legacy=args.includes('--legacy');
 const suite='dev.classwidget.teaching';

@@ -35,6 +35,9 @@ COPY src/countdown/ ../src/countdown/
 COPY src/schedule/ ../src/schedule/
 COPY --from=studio /project/studio/dist/ ../studio/
 COPY deploy/single/start.sh /app/start.sh
+ENV CW_RELEASES_DIR=/app/releases
+RUN mkdir -p /app/releases/windows-x64 && chmod 0555 /app/releases /app/releases/windows-x64
+COPY --chmod=0444 release/windows-x64/manifest.json release/windows-x64/ClassWidget-*-Setup.exe /app/releases/windows-x64/
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["node","-e","fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["sh","/app/start.sh"]

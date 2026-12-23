@@ -105,7 +105,7 @@ export class CampusController {
       const setup=req.url?.split("?")[0]==="/api/v1/installation";
       if (!setup && !this.runtime.initialized) return sendError(res,503,"SETUP_REQUIRED","SETUP_REQUIRED");
       if (req.url?.startsWith("/api/v1/desktop-updates/")) {
-        return await serveDesktopUpdate(req,res,this.runtime.config.dataDir);
+        return await serveDesktopUpdate(req,res,this.runtime.config.releases);
       }
       const limit=setup?4096:1_000_000;
       const chunks:Buffer[]=[];

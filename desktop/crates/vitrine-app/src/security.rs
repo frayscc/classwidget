@@ -795,7 +795,7 @@ mod tests {
     fn upgrade_preserves_layout_bytes_and_never_restores_over_live_edits() {
         let (sandbox, auth, password) = fixture();
         let path = sandbox.0.join("layout.json");
-        let snapshot = sandbox.0.join("layout.json.before-0.10.2.bak");
+        let snapshot = sandbox.0.join("layout.json.before-0.10.3.bak");
         let raw = if let Some(source) = std::env::var_os("CW_TEST_UPGRADE_LAYOUT") {
             std::fs::read(source).unwrap()
         } else {

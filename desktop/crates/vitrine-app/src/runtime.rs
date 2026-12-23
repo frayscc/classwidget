@@ -2327,7 +2327,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.10.2\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.10.3\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,

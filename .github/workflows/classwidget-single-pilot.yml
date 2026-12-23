@@ -1,50 +1,122 @@
-name: ClassWidget single-container 0.10.2
+name: ClassWidget Windows and single-container release
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/classwidget-single-pilot.yml']
+    paths: ['desktop/crates/vitrine-app/src/brand.rs']
   workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:
-  group: classwidget-server-0-10-2
+  group: classwidget-release
   cancel-in-progress: false
 
 jobs:
-  image:
+  windows:
     if: github.repository == 'frayscc/classwidget' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      IMAGE: frayscc/classwidget:0.10.2
+    runs-on: windows-2025
+    timeout-minutes: 100
+    outputs:
+      version: ${{ steps.setup.outputs.version }}
+      sha256: ${{ steps.setup.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Require a fresh tag
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - name: Prepare MSVC, NSIS and the pinned widget SDK
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          if ($LASTEXITCODE) { throw 'Rust installation failed' }
+          rustup default stable
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          if (!(Test-Path (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'))) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          $env:GIT_CONFIG_COUNT='1'
+          $env:GIT_CONFIG_KEY_0='url.https://github.com/.insteadOf'
+          $env:GIT_CONFIG_VALUE_0='ssh://git@github.com/'
+          npm ci --no-audit --no-fund
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            desktop/target/release
+          key: cw-msvc-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/Cargo.toml') }}
+      - name: Build and verify x64 NSIS installer
+        shell: pwsh
+        id: setup
+        run: |
+          npm run check
+          if ($LASTEXITCODE) { throw 'Widget check failed' }
+          ./scripts/package-desktop.ps1
+          node scripts/verify-desktop-package.mjs
+          if ($LASTEXITCODE) { throw 'Installer verification failed' }
+          $version=(Get-Item desktop/target/release/classwidget.exe).VersionInfo.ProductVersion
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $installer="desktop/dist/ClassWidget-$version-Setup.exe"
+          if ((Get-Item $installer).VersionInfo.FileVersion -ne $version) { throw 'Wrong installer version' }
+          node scripts/stage-desktop-update.mjs $installer desktop/dist/release-stage
+          if ($LASTEXITCODE) { throw 'Staging failed' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "sha256=$((Get-FileHash $installer).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ClassWidget-${{ steps.setup.outputs.version }}-windows-x64
+          path: desktop/dist/release-stage/updates/windows-x64/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  image:
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.windows.outputs.version }}
+      SHA256: ${{ needs.windows.outputs.sha256 }}
+      IMAGE: frayscc/classwidget:${{ needs.windows.outputs.version }}
+      STABLE: frayscc/classwidget:stable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ClassWidget-${{ needs.windows.outputs.version }}-windows-x64
+          path: release/windows-x64
+      - name: Verify handoff and build the complete image
         run: |
           set -euo pipefail
-          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' https://hub.docker.com/v2/repositories/frayscc/classwidget/tags/0.10.2/)
-          test "$status" = 404
-      - name: Build application and Studio
-        run: docker buildx build --load --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" --label org.opencontainers.image.version=0.10.2 --platform linux/amd64 -f deploy/single/Dockerfile -t "$IMAGE" .
-      - name: Check SQLite and packaged assets
+          echo "$SHA256  release/windows-x64/ClassWidget-$VERSION-Setup.exe" | sha256sum -c -
+          docker buildx build --load --provenance=false --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -f deploy/single/Dockerfile -t "$IMAGE" .
+      - name: Test isolated SQLite, Studio and a real installer download
         run: |
           set -euo pipefail
           container=$(docker run --network none --read-only --tmpfs /tmp --tmpfs /app/data -d \
-            -e CW_SCHOOL_ID=ci -e CW_SCHOOL_NAME=CI -e CW_SETUP_TOKEN="$(openssl rand -hex 32)" \
-            -e CW_ORIGIN=https://studio.example.invalid -e CW_PROXY=npm "$IMAGE")
+            -e CW_SCHOOL_ID=ci-release -e CW_SCHOOL_NAME=CI -e CW_SETUP_TOKEN="$(openssl rand -hex 32)" \
+            -e CW_ORIGIN=https://studio.example.invalid -e CW_PROXY=127.0.0.1 "$IMAGE")
           trap 'docker rm -f "$container" >/dev/null' EXIT
           docker exec "$container" sh -ec 'test -s /app/studio/index.html && test -s dist/desktop-update.js && test -s dist/events.js && test ! -e dist/tts.js && test ! -e /app/factory/tts && test ! -e /app/import-distill.sh && ! command -v ffmpeg && test ! -e node_modules/pg && test ! -e dist/main.js.map'
           for i in {1..25}; do
             if docker exec "$container" node -e "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
               docker exec "$container" test -s /app/data/classwidget.db
+              docker exec -i -u node -e EXPECTED_VERSION="$VERSION" -e EXPECTED_SHA256="$SHA256" \
+                "$container" node --input-type=module - < scripts/test-bundled-release.mjs
               exit 0
             fi
             sleep 1
           done
           exit 1
-      - name: Push Docker Hub 0.10.2
+      - name: Publish immutable version first, then stable
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
@@ -53,5 +125,13 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u frayscc --password-stdin
           unset DOCKERHUB_TOKEN
           trap 'docker logout >/dev/null' EXIT
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/frayscc/classwidget/tags/$VERSION/")
+          test "$status" = 404 || { echo "Tag already exists or cannot be checked ($status)"; exit 1; }
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           docker push "$IMAGE"
-          docker buildx imagetools inspect "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          docker tag "$IMAGE" "$STABLE"
+          docker push "$STABLE"
+          digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest; }
+          fixed=$(digest "$IMAGE")
+          test "$fixed" = "$(digest "$STABLE")"
+          echo "$IMAGE and $STABLE · $fixed · installer SHA256 $SHA256" >> "$GITHUB_STEP_SUMMARY"

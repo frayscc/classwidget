@@ -36,8 +36,11 @@ export function settings(env = process.env) {
   }
   const postgres=!env.CW_DATA_DIR && (env.CW_DB_PASSWORD || env.CW_DB_PASSWORD_FILE);
   const dataDir=postgres ? undefined : resolve(env.CW_DATA_DIR || "./data");
+  // Packaged servers always select their own read-only release. Never fall back
+  // to a stale (or partially copied) installer in the persistent volume.
+  const releases=env.CW_RELEASES_DIR ? resolve(env.CW_RELEASES_DIR) : dataDir && resolve(dataDir,"updates");
   const schoolName=env.CW_SCHOOL_NAME?.trim() || schoolId;
   if (schoolName.length>100 || /[\x00-\x1f]/.test(schoolName)) throw new Error("Invalid CW_SCHOOL_NAME");
-  return {dataDir,schoolName,schoolId, origin:url.origin, host:env.CW_LISTEN ?? "127.0.0.1", port:integer(env.CW_PORT, 4100, 0, 65535), defaults};
+  return {dataDir,releases,schoolName,schoolId, origin:url.origin, host:env.CW_LISTEN ?? "127.0.0.1", port:integer(env.CW_PORT, 4100, 0, 65535), defaults};
 }
 export type Settings = ReturnType<typeof settings>;

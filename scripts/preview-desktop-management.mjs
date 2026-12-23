@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 const root=path.resolve(import.meta.dirname,'..');
 const argv=process.argv.slice(2);
-const exe=path.resolve(argv.includes('--exe')?argv[argv.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.10.2/ClassWidget.exe'));
+const exe=path.resolve(argv.includes('--exe')?argv[argv.indexOf('--exe')+1]:path.join(root,'desktop/dist/ClassWidget-0.10.3/ClassWidget.exe'));
 const profile=path.join(root,'.local/desktop',`management-ui-${randomBytes(6).toString('hex')}`);
 await fs.mkdir(profile,{recursive:true});
 const password=randomBytes(24).toString('base64url');
