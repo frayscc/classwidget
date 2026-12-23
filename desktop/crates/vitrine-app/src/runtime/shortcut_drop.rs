@@ -45,6 +45,9 @@ use windows::{
 const CLASS: PCWSTR = w!("ClassWidgetFolderDrop");
 const TITLE: PCWSTR = w!("ClassWidget · 快捷方式");
 const LIMIT: usize = 256;
+// The same permit travels from Drop through confirmation, the host event,
+// and the last file operation. A second drag cannot accumulate dialogs.
+static TRANSFERS: shortcuts::WorkLimit = shortcuts::WorkLimit::new(1);
 const STALE: &str = "快捷方式或文件已变化，操作已取消。请重新拖入。";
 const INVALID: &str = "请拖入本机或 U 盘上的普通文件，不能拖入目录、链接或网络文件。";
 
@@ -61,7 +64,7 @@ fn active(rt: &Runtime, live: &Live) -> bool {
         && live.inst.widget.id == live.entry.widget
         && live.inst.widget.permissions.is_empty()
         && shortcuts::is_card(&live.entry)
-        && security::shortcuts_configured()
+        && security::shortcuts_configured_now()
 }
 
 fn node_box(tree: &Laid, node: NodeId) -> Option<&Laid> {
@@ -134,25 +137,50 @@ fn clip(mut r: RECT, p: POINT, icons: &[RECT]) -> Option<RECT> {
     inside(r, p).then_some(r)
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum DropSite {
-    Folder(String),
+    Folder,
     RecycleBin,
 }
 
 impl DropSite {
+    // Selection hints come from the already-rendered host projection. Decrypt
+    // and verify the authoritative slot on the worker before showing a dialog.
+    fn projected(settings: &str, slot: usize) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        struct Tile<'a> {
+            id: &'a str,
+            kind: &'a str,
+        }
+        #[derive(serde::Deserialize)]
+        struct Projection<'a> {
+            #[serde(borrow, rename = "_shortcuts")]
+            tiles: Vec<Tile<'a>>,
+        }
+        let projection: Projection<'_> = serde_json::from_str(settings).ok()?;
+        let tile = projection.tiles.get(slot)?;
+        if tile.id.parse::<usize>().ok()? != slot {
+            return None;
+        }
+        match tile.kind {
+            "folder" => Some(Self::Folder),
+            "recycle" => Some(Self::RecycleBin),
+            _ => None,
+        }
+    }
+
     fn from_item(item: &shortcuts::Item) -> Option<Self> {
         if item.is_recycle_bin() {
             Some(Self::RecycleBin)
         } else if item.folder {
-            Some(Self::Folder(item.path.clone()))
+            Some(Self::Folder)
         } else {
             None
         }
     }
 
     fn allowed(&self, can_move: bool) -> bool {
-        can_move || matches!(self, Self::Folder(_))
+        can_move || matches!(self, Self::Folder)
     }
 }
 
@@ -176,19 +204,26 @@ impl Destination {
             })
             && rt
                 .routing
-                .read()
+                .try_read()
                 .is_ok_and(|r| !r.suspended && !r.icons.hit(pt))
     }
 
     fn current(&self, layout: &Path) -> bool {
-        Layout::load(layout).is_ok_and(|l| l.instance(&self.entry.id) == Some(&self.entry))
-            && shortcuts::read(&self.entry).is_ok_and(|items| {
-                items.get(self.slot).and_then(DropSite::from_item).as_ref() == Some(&self.site)
-            })
-            && match &self.site {
-                DropSite::Folder(path) => shortcuts::check(path, true).is_ok(),
-                DropSite::RecycleBin => true,
-            }
+        self.checked_item(layout).is_some()
+    }
+
+    fn checked_item(&self, layout: &Path) -> Option<shortcuts::Item> {
+        let item = shortcuts::read(&self.entry)
+            .ok()?
+            .into_iter()
+            .nth(self.slot)?;
+        if DropSite::from_item(&item)? != self.site
+            || (self.site == DropSite::Folder && shortcuts::check(&item.path, true).is_err())
+            || Layout::load(layout).ok()?.instance(&self.entry.id) != Some(&self.entry)
+        {
+            return None;
+        }
+        Some(item)
     }
 }
 
@@ -237,16 +272,13 @@ pub(super) fn arm(rt: &mut Runtime, i: usize, pt: POINT) {
     }
     let Some(screen) = rt
         .routing
-        .read()
+        .try_read()
         .ok()
         .and_then(|r| clip(rect, pt, r.icons.visible_rects()))
     else {
         return;
     };
-    let Ok(items) = shortcuts::read(&live.entry) else {
-        return;
-    };
-    let Some(site) = items.get(slot).and_then(DropSite::from_item) else {
+    let Some(site) = DropSite::projected(&live.last_settings, slot) else {
         return;
     };
     let Some(layer) = rt.layer else {
@@ -407,8 +439,10 @@ impl IDropTarget_Impl for Receiver_Impl {
         effect: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         self.accepts.set(
-            data.as_ref()
-                .is_some_and(|d| unsafe { d.QueryGetData(&format()).is_ok() }),
+            !TRANSFERS.busy()
+                && data
+                    .as_ref()
+                    .is_some_and(|d| unsafe { d.QueryGetData(&format()).is_ok() }),
         );
         self.can_move
             .set(unsafe { (*effect).contains(DROPEFFECT_MOVE) });
@@ -422,7 +456,8 @@ impl IDropTarget_Impl for Receiver_Impl {
         effect: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         unsafe {
-            *effect = if self.accepts.get()
+            *effect = if !TRANSFERS.busy()
+                && self.accepts.get()
                 && self.destination.site.allowed(self.can_move.get())
                 && (*effect).contains(DROPEFFECT_COPY)
             {
@@ -459,6 +494,9 @@ impl IDropTarget_Impl for Receiver_Impl {
         {
             return Ok(());
         }
+        let Some(permit) = TRANSFERS.try_begin() else {
+            return Ok(());
+        };
         let mut medium = unsafe { data.ok()?.GetData(&format())? };
         let files = if medium.tymed == TYMED_HGLOBAL.0 as u32 {
             read_files(HDROP(unsafe { medium.u.hGlobal.0 }))
@@ -477,7 +515,7 @@ impl IDropTarget_Impl for Receiver_Impl {
                 let Some(files) = files else {
                     return message("一次最多拖入 256 个本机文件。");
                 };
-                match Transfer::confirm(destination, pt, files, can_move) {
+                match Transfer::confirm(destination, pt, files, can_move, permit) {
                     Ok(Some(job)) => {
                         if tx.send(Event::FileTransfer(Box::new(job))).is_ok() {
                             wake(host);
@@ -630,6 +668,7 @@ impl Source {
 }
 
 pub(super) struct Transfer {
+    _permit: shortcuts::Permit,
     destination: Destination,
     pt: POINT,
     files: Vec<Source>,
@@ -642,17 +681,21 @@ impl Transfer {
         pt: POINT,
         files: Vec<String>,
         can_move: bool,
+        permit: shortcuts::Permit,
     ) -> Result<Option<Self>, &'static str> {
-        if !destination.site.allowed(can_move) || !destination.current(&paths::layout_path()) {
+        if !destination.site.allowed(can_move) || !security::shortcuts_configured() {
             return Err(STALE);
         }
+        let item = destination
+            .checked_item(&paths::layout_path())
+            .ok_or(STALE)?;
         let (files, action) = match &destination.site {
-            DropSite::Folder(folder) => {
+            DropSite::Folder => {
                 let files = files
                     .iter()
                     .map(|f| Source::inspect(f))
                     .collect::<Result<Vec<_>, _>>()?;
-                let action = ask(&files, folder, can_move);
+                let action = ask(&files, &item.path, can_move);
                 (files, action)
             }
             DropSite::RecycleBin => {
@@ -665,6 +708,7 @@ impl Transfer {
             }
         };
         Ok(action.map(|action| Self {
+            _permit: permit,
             destination,
             pt,
             files,
@@ -677,23 +721,26 @@ impl Transfer {
         let _ = std::thread::Builder::new()
             .name("shortcut-transfer".into())
             .spawn(move || {
+                let _permit = self._permit;
                 if !valid || (self.action == Action::Recycle
                     && self.files.iter().any(|file| !recycle::unchanged(file))) {
                     return message(STALE);
                 }
                 let mut done = 0;
                 for file in &self.files {
-                    // Do not hold the management lock over a large file copy.
+                    // Let any current management transaction finish. Never hold
+                    // this global lock over DPAPI, disk checks or a file copy.
                     {
                         let _guard = security::transaction();
-                        if !security::shortcuts_configured()
-                            || !self.destination.current(&paths::layout_path())
-                        {
+                        if !security::shortcuts_configured_now() {
                             break;
                         }
                     }
+                    let Some(item) = self.destination.checked_item(&paths::layout_path()) else {
+                        break;
+                    };
                     let result = match (&self.destination.site, self.action) {
-                        (DropSite::Folder(folder), action) => file.transfer(folder, action),
+                        (DropSite::Folder, action) => file.transfer(&item.path, action),
                         (DropSite::RecycleBin, Action::Recycle) => recycle::send(file, &self.destination),
                         _ => Err(STALE),
                     };
@@ -737,6 +784,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn drag_hints_are_typed_and_only_one_batch_can_hold_the_permit() {
+        let settings = r#"{"_shortcuts":[
+            {"id":"0","kind":"folder"},{"id":"1","kind":"recycle"},
+            {"id":"2","kind":"app","label":"回收站"},{"id":"4","kind":"recycle"}
+        ]}"#;
+        assert_eq!(DropSite::projected(settings, 0), Some(DropSite::Folder));
+        assert_eq!(DropSite::projected(settings, 1), Some(DropSite::RecycleBin));
+        for slot in [2, 3, 4] {
+            assert_eq!(DropSite::projected(settings, slot), None);
+        }
+        assert_eq!(DropSite::projected("{}", 0), None);
+        static LIMIT: shortcuts::WorkLimit = shortcuts::WorkLimit::new(1);
+        let permit = LIMIT.try_begin().unwrap();
+        assert!(LIMIT.try_begin().is_none());
+        drop(permit);
+        assert!(LIMIT.try_begin().is_some());
     }
 
     #[test]
@@ -829,6 +895,15 @@ mod tests {
             site: DropSite::RecycleBin,
         };
         assert!(bin.current(&path));
+        // A projection hint must never redirect a drop into a different
+        // operation, even if the host layout entry itself is still current.
+        assert!(
+            !Destination {
+                site: DropSite::Folder,
+                ..bin.clone()
+            }
+            .current(&path)
+        );
         assert!(bin.site.allowed(true));
         assert!(!bin.site.allowed(false));
         let folder = serde_json::from_value(serde_json::json!({
@@ -837,7 +912,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             DropSite::from_item(&folder),
-            Some(DropSite::Folder(_))
+            Some(DropSite::Folder)
         ));
         layout.save(&path).unwrap();
         assert!(!bin.current(&path));
@@ -868,7 +943,7 @@ mod tests {
                 instance: "card".into(),
                 expected: None,
                 action: shortcuts::Action::Add {
-                    path: folder.clone(),
+                    path: folder,
                     folder: true,
                 },
             },
@@ -879,7 +954,7 @@ mod tests {
             entry,
             key: 1,
             slot: 0,
-            site: DropSite::Folder(folder),
+            site: DropSite::Folder,
         };
         assert!(destination.current(&path));
         assert!(

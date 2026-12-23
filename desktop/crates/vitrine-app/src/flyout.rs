@@ -1003,7 +1003,10 @@ fn drain_click() -> Option<i32> {
     loop {
         let mut msg = MSG::default();
         unsafe {
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            for _ in 0..128 {
+                if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    break;
+                }
                 if msg.message == WM_QUIT {
                     return Some(msg.wParam.0 as i32);
                 }
@@ -1067,15 +1070,21 @@ pub fn show(
     let mut armed = !buttons_down();
     let mut quit = None;
     let mut outside = false;
-    let security_epoch = crate::security::epoch();
+    let security_epoch = crate::security::ui_epoch();
     while menu.result.is_none() {
-        if security_epoch != crate::security::epoch() {
+        if security_epoch.is_err()
+            || security_epoch != crate::security::ui_epoch()
+            || crate::runtime::interrupt_menu()
+        {
             menu.result = Some(None);
             break;
         }
         let mut msg = MSG::default();
         unsafe {
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            for _ in 0..128 {
+                if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    break;
+                }
                 if msg.message == WM_QUIT {
                     quit = Some(msg.wParam.0 as i32);
                     menu.result = Some(None);
@@ -1084,6 +1093,9 @@ pub fn show(
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+        if crate::runtime::interrupt_menu() {
+            break;
         }
         for ev in EVENTS.with(|e| std::mem::take(&mut *e.borrow_mut())) {
             menu.handle(ev);

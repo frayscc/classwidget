@@ -313,10 +313,24 @@ fn dispatch_with_activity(
         crate::runtime::notify_reload();
         return Ok(value);
     }
-    if matches!(op, Op::Status) {
-        // Only the authority is needed for this read. In particular a panel
-        // responding to a host message must not wait on its caller's transaction.
+    if matches!(op, Op::Status | Op::Activity) {
+        // The panel makes these synchronous requests from its UI callbacks.
+        // Neither touches native data. Serialize session checks and renewal
+        // with revocation via the authority itself, not a caller's transaction.
         let mut a = authority.lock().map_err(|_| "权限服务不可用")?;
+        if matches!(op, Op::Activity) {
+            let session = Session::from_id(session.ok_or_else(|| error(Error::Locked))?);
+            let m = a
+                .manager
+                .as_mut()
+                .ok_or_else(|| error(Error::InvalidHash))?;
+            if renew {
+                m.activity(session)
+            } else {
+                m.authorize(session)
+            }
+            .map_err(error)?;
+        }
         return Ok(status(&mut a));
     }
     let _transaction = transaction();
@@ -369,7 +383,6 @@ fn dispatch_with_activity(
                     .map_err(error)?;
                     return Ok(status(&mut a));
                 }
-                Op::Activity => {}
                 // Decode older IPC commands, but no local teaching write or
                 // confirmation path remains, including before first pairing.
                 Op::SaveSchedule(_)
@@ -512,7 +525,9 @@ pub fn request(op: Op, session: Option<u64>) -> Result<Value, String> {
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(1))
         .map_err(|_| "请先启动 ClassWidget Desktop")?;
     let timeout = match &op {
-        Op::Status | Op::Campus(crate::campus::Command::Status) => Duration::from_secs(2),
+        Op::Status | Op::Activity | Op::Campus(crate::campus::Command::Status) => {
+            Duration::from_secs(2)
+        }
         _ => Duration::from_secs(30),
     };
     stream
@@ -545,11 +560,43 @@ pub(crate) fn campus_authorize<T>(
     f: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let _guard = transaction();
-    let mut authority = AUTHORITY
+    let authority = AUTHORITY
         .get()
         .ok_or("权限服务不可用")?
         .lock()
         .map_err(|_| "权限服务不可用")?;
+    check_campus_session(authority, epoch, f)
+}
+
+/// A local snapshot may be requested by the panel during a native transaction.
+/// Only access in-memory data here. Persistent writes use campus_authorize.
+pub(crate) fn try_campus_session<T>(
+    epoch: u64,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let authority = AUTHORITY
+        .get()
+        .ok_or("权限服务不可用")?
+        .try_lock()
+        .map_err(|_| "权限服务忙，请稍后重试")?;
+    check_campus_session(authority, epoch, f)
+}
+
+/// Roster preview is a best-effort memory update on the display sync worker.
+/// Keep the same lock order as writes but never wait on either lock.
+pub(crate) fn try_campus_preview(
+    epoch: u64,
+    f: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let _guard = TRANSACTION.try_lock().map_err(|_| "正在执行管理操作")?;
+    try_campus_session(epoch, f)
+}
+
+fn check_campus_session<T>(
+    mut authority: std::sync::MutexGuard<'_, Authority>,
+    epoch: u64,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     authority
         .manager
         .as_mut()
@@ -596,13 +643,13 @@ pub fn is_unlocked() -> bool {
         .and_then(|mut a| a.manager.as_mut().map(|m| m.state() == State::Unlocked))
         .unwrap_or(false)
 }
-pub fn activity() -> bool {
-    let Some(a) = AUTHORITY.get() else {
-        return false;
-    };
-    let Ok(mut a) = a.lock() else {
-        return false;
-    };
+pub fn ui_activity() -> bool {
+    AUTHORITY.get().is_some_and(|a| activity_now(a))
+}
+fn activity_now(authority: &Mutex<Authority>) -> bool {
+    authority.try_lock().is_ok_and(renew_current)
+}
+fn renew_current(mut a: std::sync::MutexGuard<'_, Authority>) -> bool {
     let Some(m) = &mut a.manager else {
         return false;
     };
@@ -626,6 +673,16 @@ pub fn shortcuts_configured() -> bool {
         .and_then(|a| a.lock().ok())
         .is_some_and(|a| a.manager.as_ref().is_some_and(|m| m.configured()))
 }
+/// Never make the window procedure or OLE drag loop wait on a password
+/// verification or management commit. A busy authority grants no access.
+pub fn shortcuts_configured_now() -> bool {
+    AUTHORITY.get().is_some_and(|a| configured_now(a))
+}
+fn configured_now(authority: &Mutex<Authority>) -> bool {
+    authority
+        .try_lock()
+        .is_ok_and(|a| a.manager.as_ref().is_some_and(|m| m.configured()))
+}
 pub fn needs_setup() -> bool {
     AUTHORITY
         .get()
@@ -641,7 +698,7 @@ pub(crate) fn install_official_suite(epoch: u64) -> Result<(), String> {
         m.authorize(Session::from_id(epoch)).map_err(error)?;
         a.data_dir.join("packages")
     };
-    let bytes = include_bytes!("../../../../teaching-0.11.0.vitrine");
+    let bytes = include_bytes!("../../../../teaching-0.11.1.vitrine");
     let prepared = package::prepare_reader(std::io::Cursor::new(bytes.as_slice()), &dir)
         .map_err(|e| e.to_string())?;
     commit_install(authority, Some(epoch), prepared, false).map(|_| ())
@@ -759,6 +816,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shortcut_ui_declines_while_authority_is_busy_then_recovers() {
+        let (_sandbox, auth, password) = fixture();
+        assert!(!activity_now(&auth));
+        dispatch(&auth, None, Op::Unlock(password)).unwrap();
+        let guard = auth.lock().unwrap();
+        let other = auth.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            tx.send((configured_now(&other), activity_now(&other)))
+                .unwrap();
+        });
+        let response = rx.recv_timeout(Duration::from_secs(1));
+        drop(guard);
+        worker.join().unwrap();
+        assert_eq!(response.unwrap(), (false, false));
+        assert!(configured_now(&auth));
+        assert!(activity_now(&auth));
+        dispatch(&auth, None, Op::Lock).unwrap();
+        assert!(configured_now(&auth));
+        assert!(!activity_now(&auth));
+        assert_eq!(
+            dispatch(&auth, None, Op::Status).unwrap()["unlocked"],
+            false
+        );
+    }
+
+    #[test]
     fn password_dialog_status_is_independent_of_native_transaction() {
         let (_sandbox, auth, _) = fixture();
         let transaction = transaction();
@@ -769,6 +853,25 @@ mod tests {
         drop(transaction);
         assert_eq!(response.unwrap().unwrap()["unlocked"], false);
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn panel_activity_checks_current_session_without_waiting_on_native_transaction() {
+        let (_sandbox, auth, password) = fixture();
+        let session = dispatch(&auth, None, Op::Unlock(password)).unwrap()["session"].as_u64();
+        let transaction = transaction();
+        let other = auth.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            tx.send(dispatch(&other, session, Op::Activity)).unwrap();
+        });
+        let response = rx.recv_timeout(Duration::from_secs(1));
+        drop(transaction);
+        worker.join().unwrap();
+        assert_eq!(response.unwrap().unwrap()["session"].as_u64(), session);
+        assert!(dispatch(&auth, None, Op::Activity).is_err());
+        dispatch(&auth, None, Op::Lock).unwrap();
+        assert!(dispatch(&auth, session, Op::Activity).is_err());
     }
 
     #[test]
@@ -795,7 +898,7 @@ mod tests {
     fn upgrade_preserves_layout_bytes_and_never_restores_over_live_edits() {
         let (sandbox, auth, password) = fixture();
         let path = sandbox.0.join("layout.json");
-        let snapshot = sandbox.0.join("layout.json.before-0.11.0.bak");
+        let snapshot = sandbox.0.join("layout.json.before-0.11.1.bak");
         let raw = if let Some(source) = std::env::var_os("CW_TEST_UPGRADE_LAYOUT") {
             std::fs::read(source).unwrap()
         } else {

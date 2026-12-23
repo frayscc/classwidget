@@ -2,6 +2,7 @@ import vm from "node:vm";
 export async function hostInstance(bundle: string, settings = {}, size = { width: 280, height: 136 }, options: { storage?: Record<string, string>; time?: number } = {}) {
   const nodes = new Map<number, any>([[0, { tag: "root", children: [] }]]);
   const timers = new Map<number, number>();
+  const recurring = new Set<number>();
   const errors: string[] = [];
   let time = options.time ?? new Date(2026, 11, 10, 23, 59, 30).getTime();
   const storage = { ...options.storage };
@@ -17,7 +18,11 @@ export async function hostInstance(bundle: string, settings = {}, size = { width
     info: '{}', settings: () => JSON.stringify(settings), storage: () => JSON.stringify(storage),
     storageSet: (key: string, value: string) => { storage[key] = value; },
     size: () => JSON.stringify(size), appearance: () => '{"dark":false}',
-    setTimer: (id: number, ms: number) => timers.set(id, ms), clearTimer: (id: number) => timers.delete(id),
+    setTimer: (id: number, ms: number, repeat = false) => {
+      timers.set(id, ms);
+      if (repeat) recurring.add(id); else recurring.delete(id);
+    },
+    clearTimer: (id: number) => { recurring.delete(id); timers.delete(id); },
     log: (level: string, text: string) => { if (level === "error") errors.push(text); },
     ops: (raw: string) => {
       batches++;
@@ -55,7 +60,7 @@ export async function hostInstance(bundle: string, settings = {}, size = { width
     timers, errors, storage, batches: () => batches,
     event: async (type: string, value: unknown) => { context.__vitrine_event(type, JSON.stringify(value)); await flush(); },
     tick: async (next: number) => {
-      time = next; const id = timers.keys().next().value!; timers.delete(id);
+      time = next; const id = timers.keys().next().value!; if (!recurring.has(id)) timers.delete(id);
       context.__vitrine_event('timer', JSON.stringify(id)); await flush();
     },
   };

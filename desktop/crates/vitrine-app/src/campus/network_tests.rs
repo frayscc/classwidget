@@ -113,12 +113,20 @@ fn check_local(c: &Campus, password: &str) {
     let frame = t.elapsed();
     assert_eq!(request(Op::Status, None).unwrap()["unlocked"], false);
     let status = t.elapsed() - frame;
-    assert_eq!(
-        request(Op::Unlock(password.to_owned()), None).unwrap()["unlocked"],
-        true
-    );
+    let unlocked = request(Op::Unlock(password.to_owned()), None).unwrap();
+    assert_eq!(unlocked["unlocked"], true);
+    let epoch = unlocked["session"].as_u64();
     let unlock = t.elapsed() - frame - status;
+    {
+        // Simulate a host operation waiting on the panel. Its synchronous
+        // heartbeat and local snapshot must not queue behind our transaction.
+        let _held = security::transaction();
+        assert_eq!(request(Op::Activity, epoch).unwrap()["unlocked"], true);
+        let snapshot = request(Op::Campus(Command::Status), epoch).unwrap();
+        assert_eq!(snapshot["bound"], true);
+    }
     request(Op::Lock, None).unwrap();
+    assert!(request(Op::Campus(Command::Status), epoch).is_err());
     println!("presentation {frame:?}, IPC status {status:?}, IPC unlock {unlock:?}");
     assert!(t.elapsed() < Duration::from_secs(3));
 }
@@ -193,6 +201,31 @@ fn reconnect_while_locked() {
     wait("cache and application receipt", &|| {
         c.state().receipt_ack == Some(8)
     });
+    // Hold both native transaction and local authority over two display
+    // refreshes. A blocking roster permission check would strand the second.
+    let epoch = request(Op::Unlock(password.clone()), None).unwrap()["session"]
+        .as_u64()
+        .unwrap();
+    security::campus_authorize(epoch, || {
+        assert!(security::try_campus_preview(epoch, || Ok(())).is_err());
+        for _ in 0..2 {
+            let before = {
+                let mut s = c.state();
+                s.refresh = true;
+                s.validated
+            };
+            let limit = Instant::now() + Duration::from_secs(3);
+            while c.state().validated == before {
+                if Instant::now() > limit {
+                    return Err("display refresh stalled behind local authority".into());
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    request(Op::Lock, None).unwrap();
     let rounds = std::env::var("CW_NETWORK_TEST_ROUNDS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())

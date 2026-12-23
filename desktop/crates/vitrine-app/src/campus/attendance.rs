@@ -290,14 +290,14 @@ impl Campus {
         }
         // Check both sides of the network request without refreshing the
         // idle timer or holding Classroom Lock during network I/O.
-        if crate::security::epoch() != Some(epoch) {
+        if crate::security::ui_epoch() != Ok(Some(epoch)) {
             return;
         }
         let Ok(ctx) = api.context() else { return };
         let Some(roster) = PreviewRoster::new(epoch, target, ctx) else {
             return;
         };
-        let _ = crate::security::campus_authorize(epoch, || {
+        let _ = crate::security::try_campus_preview(epoch, || {
             let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
             if s.attendance_target()?
                 .is_some_and(|t| roster.matches(Some(epoch), &t))

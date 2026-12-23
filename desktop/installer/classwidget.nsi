@@ -5,21 +5,21 @@ Unicode true
 Var AutoUpdate
 Var StagedExe
 !ifndef SOURCE_DIR
-!define SOURCE_DIR "..\dist\ClassWidget-0.11.0"
+!define SOURCE_DIR "..\dist\ClassWidget-0.11.1"
 !endif
 !ifndef OUTPUT_DIR
 !define OUTPUT_DIR "..\dist"
 !endif
 Name "ClassWidget"
-OutFile "${OUTPUT_DIR}\ClassWidget-0.11.0-Setup.exe"
+OutFile "${OUTPUT_DIR}\ClassWidget-0.11.1-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\ClassWidget"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.11.0.0"
+VIProductVersion "0.11.1.0"
 VIAddVersionKey "ProductName" "ClassWidget"
 VIAddVersionKey "FileDescription" "ClassWidget installer"
 VIAddVersionKey /LANG=1033 "ClassWidgetUpdate" "AutoInstall/1"
-VIAddVersionKey "FileVersion" "0.11.0"
+VIAddVersionKey "FileVersion" "0.11.1"
 VIAddVersionKey "LegalCopyright" "ClassWidget contributors; based on Vitrine (MIT)"
 !define MUI_ICON "..\assets\classwidget\classwidget.ico"
 !define MUI_UNICON "..\assets\classwidget\classwidget.ico"
@@ -133,6 +133,7 @@ Section
   Delete "$INSTDIR\packs\teaching-0.9.1.vitrine"
   Delete "$INSTDIR\packs\teaching-0.10.0.vitrine"
   Delete "$INSTDIR\packs\teaching-0.10.2.vitrine"
+  Delete "$INSTDIR\packs\teaching-0.11.0.vitrine"
   File "${SOURCE_DIR}\packs\*.vitrine"
   SetOutPath "$INSTDIR"
   CreateDirectory "$SMPROGRAMS\ClassWidget"
@@ -140,7 +141,7 @@ Section
   CreateShortcut "$SMPROGRAMS\ClassWidget\卸载 ClassWidget.lnk" "$INSTDIR\Uninstall.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayName" "ClassWidget"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayVersion" "0.11.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayVersion" "0.11.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "Publisher" "ClassWidget"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClassWidget" "DisplayIcon" "$INSTDIR\ClassWidget.exe"

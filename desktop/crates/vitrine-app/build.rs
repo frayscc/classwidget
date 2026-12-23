@@ -1,5 +1,5 @@
 fn main() {
-    let pack = "../../../teaching-0.11.0.vitrine";
+    let pack = "../../../teaching-0.11.1.vitrine";
     if !std::path::Path::new(pack).is_file() {
         let status = std::process::Command::new("node")
             .current_dir("../../..")

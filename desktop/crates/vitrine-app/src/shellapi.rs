@@ -190,16 +190,46 @@ pub fn set_autostart(enable: bool) -> windows::core::Result<()> {
 
 /// Opens an http(s) URL or a folder with the default handler.
 pub fn open(target: &str) {
-    let t = wide(target);
+    static OPEN: crate::shortcuts::WorkLimit = crate::shortcuts::WorkLimit::new(2);
+    let target = target.to_owned();
+    let _ = OPEN.try_run("shell-open", move || {
+        if open_checked(&target, || Ok(())).is_err() {
+            log::warn!("system handler could not open target");
+        }
+    });
+}
+
+pub(crate) fn open_checked(
+    target: &str,
+    validate: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    use windows::Win32::{
+        System::Ole::{OleInitialize, OleUninitialize},
+        UI::{
+            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
+    };
+    use windows::core::HSTRING;
+    use windows::core::PCWSTR;
+    // A short-lived worker has no message loop. Finish shell/DDE handoff
+    // in its own apartment before returning. Do not wait for the app to exit.
+    let target = HSTRING::from(target);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(target.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
     unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(t.as_ptr()),
-            None,
-            None,
-            SW_SHOWNORMAL,
-        );
+        OleInitialize(None).map_err(|_| "系统组件初始化失败，请重试。")?;
+        let result = validate().and_then(|_| {
+            ShellExecuteExW(&mut info).map_err(|_| "打开失败，请检查系统默认应用。".into())
+        });
+        OleUninitialize();
+        result
     }
 }
 

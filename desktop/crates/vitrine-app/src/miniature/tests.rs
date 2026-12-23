@@ -81,3 +81,95 @@ fn chosen_model_survives_offline_reload_but_not_deletion_or_corruption() {
     std::fs::remove_file(index).unwrap();
     std::fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn ai_guide_example_bakes_in_native_renderer() {
+    let bytes = include_bytes!("../../../../../docs/phase23/examples/star-bay.json");
+    let scene = bake(bytes).unwrap();
+    assert_eq!(scene.value["effect"], "sparkle");
+    assert!(!scene.value["lights"].as_array().unwrap().is_empty());
+}
+
+// Exercise the live path: the host first mounts an empty card, then asynchronously
+// delivers the model. Reusing one renderer catches stale frames missed by CLI snapshots.
+#[test]
+fn animated_frames_after_late_delivery_and_resume() {
+    use crate::instance::WidgetInstance;
+    use vitrine_render::{compose::render_offscreen, gpu::Gpu, style::Transform2D};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { windows::Win32::System::Com::CoUninitialize() }
+        }
+    }
+    let _apartment = Apartment;
+    let pkg = vitrine_widgets::package::open_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dist"),
+    )
+    .unwrap();
+    let gpu = Gpu::new(false).unwrap();
+    let dc = gpu.new_context().unwrap();
+    let mut w =
+        WidgetInstance::new(&gpu, &pkg, "scene", "motion-test", "{}", "{}", (344., 344.)).unwrap();
+    let paint = |w: &mut WidgetInstance| {
+        w.pump();
+        let now = w.now();
+        assert!(w.renderer.needs_paint(now));
+        w.renderer.prepare(now);
+        render_offscreen(&dc, 344, 344, |dc| {
+            w.renderer.paint(&gpu, dc, Transform2D::IDENTITY, now, None)
+        })
+        .unwrap()
+    };
+    let loading = paint(&mut w);
+    let scene = bake(TREE).unwrap();
+    let set = |w: &mut WidgetInstance, animate: bool| {
+        assert!(w.apply_settings(
+            &json!({"_scene":scene.value,"animate":animate,"material":"transparent"}).to_string()
+        ))
+    };
+    set(&mut w, true);
+    let mut last = paint(&mut w);
+    assert!(last != loading);
+    for delay in [140, 180, 640, 140] {
+        std::thread::sleep(Duration::from_millis(delay));
+        w.fire_timers();
+        let next = paint(&mut w);
+        let changes = next
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(last.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        println!("after {delay} ms changed pixels: {changes}");
+        assert!(changes > 30);
+        last = next;
+    }
+    set(&mut w, false);
+    w.pump();
+    assert!(w.script.next_timer_in().is_none());
+    set(&mut w, true);
+    w.pump();
+    assert!(w.script.next_timer_in().is_some());
+    // Exercise the two types of SVG updates separately. Suppressing only the
+    // flakes leaves the glow points; removing the lights tests only motion.
+    for snow_only in [true, false] {
+        let mut frame = (*scene.value).clone();
+        if snow_only {
+            frame["lights"] = json!([]);
+        } else {
+            frame["effect"] = json!("lights");
+        }
+        assert!(w.apply_settings(
+            &json!({"_scene":frame,"animate":true,"material":"transparent"}).to_string()
+        ));
+        let start = paint(&mut w);
+        std::thread::sleep(Duration::from_millis(180));
+        w.fire_timers();
+        let end = paint(&mut w);
+        assert!(start != end, "frozen animation: snow_only={snow_only}");
+    }
+}

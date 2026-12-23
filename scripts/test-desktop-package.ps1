@@ -1,12 +1,12 @@
 ﻿[CmdletBinding()]
-param([switch]$From0104)
+param([switch]$From0110)
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path -Parent $PSScriptRoot
 # Build the release script under unique test identities, even on an installed PC.
 $id='ClassWidgetTest'+[guid]::NewGuid().ToString('N')
 $fixture=Join-Path $projectRoot ".local\desktop\$id"
 $target=Join-Path $fixture '安装 测试'
-$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.11.0'
+$stage=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.11.1'
 & node (Join-Path $PSScriptRoot 'verify-desktop-package.mjs')
 if($LASTEXITCODE -ne 0){throw 'Windows package verification failed'}
 $key="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
@@ -49,24 +49,24 @@ if($body.Contains('"ClassWidgetDesktopHost"') -or $body.Contains('$LOCALAPPDATA\
 $body | Set-Content -LiteralPath $script -Encoding utf8
 & (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe') /V2 /INPUTCHARSET UTF8 "/DSOURCE_DIR=$stage" "/DOUTPUT_DIR=$fixture" $script
 if($LASTEXITCODE -ne 0){throw 'Fixture compile failed'}
-$installer=Join-Path $fixture 'ClassWidget-0.11.0-Setup.exe'
+$installer=Join-Path $fixture 'ClassWidget-0.11.1-Setup.exe'
 $binary=Join-Path $target 'ClassWidget.exe'
-$previous=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.10.4'
-if($From0104){
+$previous=Join-Path $projectRoot 'desktop\dist\ClassWidget-0.11.0'
+if($From0110){
     $oldScript = Join-Path $fixture 'fixture-previous.nsi'
-    $body.Replace('0.11.0','0.10.4') | Set-Content -LiteralPath $oldScript -Encoding utf8
+    $body.Replace('0.11.1','0.11.0') | Set-Content -LiteralPath $oldScript -Encoding utf8
     & (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe') /V2 /INPUTCHARSET UTF8 "/DSOURCE_DIR=$previous" "/DOUTPUT_DIR=$fixture" $oldScript
     if($LASTEXITCODE -ne 0){throw 'Old fixture compile failed'}
-    $oldInstaller=Join-Path $fixture 'ClassWidget-0.10.4-Setup.exe'
+    $oldInstaller=Join-Path $fixture 'ClassWidget-0.11.0-Setup.exe'
 }
 $expected=(Get-FileHash -LiteralPath (Join-Path $stage 'ClassWidget.exe')).Hash
 try {
     $expectedRestarts=0
     foreach($mode in 'plain','background','other'){
         foreach($pass in 1..2){
-            $isOld=$From0104 -and $pass -eq 1
+            $isOld=$From0110 -and $pass -eq 1
             $setup=if($isOld){$oldInstaller}else{$installer}
-            $expectedVersion=if($isOld){'0.10.4'}else{'0.11.0'}
+            $expectedVersion=if($isOld){'0.11.0'}else{'0.11.1'}
             $expectedHash=if($isOld){(Get-FileHash (Join-Path $previous 'ClassWidget.exe')).Hash}else{$expected}
             if($pass -eq 2 -and $mode -ne 'plain'){
                 $held=[IO.File]::Open($binary,'Open','Read','Read')
@@ -92,7 +92,7 @@ try {
             if((Get-FileHash -LiteralPath $binary).Hash -ne $expectedHash -or (Get-Item $binary).VersionInfo.ProductName -ne 'ClassWidget'){throw 'Payload mismatch'}
             if(-not (Test-Path -LiteralPath (Join-Path $shortcuts 'ClassWidget.lnk'))){throw 'Shortcut missing'}
             $packDir=Join-Path $target 'packs'
-            $expectedPack=if($isOld){'teaching-0.10.2.vitrine'}else{'teaching-0.11.0.vitrine'}
+            $expectedPack=if($isOld){'teaching-0.11.0.vitrine'}else{'teaching-0.11.1.vitrine'}
             $sourceStage=if($isOld){$previous}else{$stage}
             $installedPacks=@(Get-ChildItem -LiteralPath $packDir -Filter '*.vitrine')
             if($installedPacks.Count -ne 1 -or $installedPacks[0].Name -ne $expectedPack){throw 'Unexpected teaching package list'}

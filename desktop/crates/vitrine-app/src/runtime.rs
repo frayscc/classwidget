@@ -107,6 +107,7 @@ pub enum HostMsg {
     Activate,
     CommandRequest(u32, Option<u64>),
     SessionLocked(bool),
+    Disconnected(bool),
     DisplayOn(bool),
     AppearanceChanged,
     /// The desktop wallpaper changed (behind `backdropFilter` glass).
@@ -141,7 +142,36 @@ thread_local! {
 }
 
 fn push(msg: HostMsg) {
-    INBOX.with_borrow_mut(|q| q.push_back(msg));
+    INBOX.with_borrow_mut(|q| {
+        // Only adjacent moves to the same card are interchangeable. Keep
+        // press/release, leave, wheel and security events in original order.
+        if let HostMsg::Pointer(next) = &msg
+            && next.kind == PointerKind::Move
+            && let Some(HostMsg::Pointer(last)) = q.back_mut()
+            && last.kind == PointerKind::Move
+            && last.key == next.key
+        {
+            *last = *next;
+            return;
+        }
+        q.push_back(msg);
+    });
+}
+
+pub(crate) fn interrupt_menu() -> bool {
+    INBOX.with_borrow(|q| {
+        q.iter().any(|m| {
+            matches!(
+                m,
+                HostMsg::Activate
+                    | HostMsg::SessionLocked(_)
+                    | HostMsg::Disconnected(_)
+                    | HostMsg::DisplayOn(false)
+                    | HostMsg::TaskbarCreated
+                    | HostMsg::CommandRequest(..)
+            )
+        })
+    })
 }
 
 /// Queues a message for the next tick (used by other window procedures).
@@ -250,6 +280,8 @@ pub struct Runtime {
     banner: crate::campus::banner::Banner,
     drop_tile: Option<shortcut_drop::Tile>,
     locked: bool,
+    session_locked: bool,
+    disconnected: bool,
     display_off: bool,
     fullscreen: bool,
     user_paused: bool,
@@ -343,6 +375,8 @@ impl Runtime {
             banner: Default::default(),
             drop_tile: None,
             locked: false,
+            session_locked: false,
+            disconnected: false,
             display_off: false,
             fullscreen: false,
             user_paused: false,
@@ -1010,7 +1044,10 @@ impl Runtime {
         }
         self.update_routing();
         mark(Stage::Input);
-        while let Some(msg) = INBOX.with_borrow_mut(|q| q.pop_front()) {
+        for _ in 0..64 {
+            let Some(msg) = INBOX.with_borrow_mut(|q| q.pop_front()) else {
+                break;
+            };
             EDITING.store(self.edit.is_some(), std::sync::atomic::Ordering::Relaxed);
             self.handle(msg);
             if self.quit {
@@ -1044,7 +1081,7 @@ impl Runtime {
                     payload,
                     epoch,
                 } => {
-                    if crate::security::epoch() != Some(epoch) {
+                    if crate::security::ui_epoch().ok().flatten() != Some(epoch) {
                         continue;
                     }
                     if let Some(l) = self.widgets.iter_mut().find(|l| l.entry.id == instance) {
@@ -1392,7 +1429,7 @@ impl Runtime {
                         }
                     }
                     Effect::OpenUrl(url) => {
-                        if !crate::security::is_unlocked() {
+                        if !matches!(crate::security::ui_epoch(), Ok(Some(_))) {
                             continue;
                         }
                         if url.starts_with("https://") || url.starts_with("http://") {
@@ -1400,7 +1437,7 @@ impl Runtime {
                         }
                     }
                     Effect::Prompt { id, options } => {
-                        let Some(epoch) = crate::security::epoch() else {
+                        let Some(epoch) = crate::security::ui_epoch().ok().flatten() else {
                             continue;
                         };
                         let tx = self.tx.clone();
@@ -1727,16 +1764,29 @@ impl Runtime {
                 }
             }
             HostMsg::CommandRequest(cmd, epoch) => {
-                if matches!(cmd, 90..=92) || (epoch.is_some() && epoch == crate::security::epoch())
+                if matches!(cmd, 90..=92)
+                    || (epoch.is_some() && epoch == crate::security::ui_epoch().ok().flatten())
                 {
                     self.command(cmd, None);
                 }
             }
-            HostMsg::SessionLocked(l) => {
+            HostMsg::SessionLocked(_) | HostMsg::Disconnected(_) => {
+                // A console/RDP reconnect is not a Windows unlock. Neither
+                // event ever restores a Classroom Lock management session.
                 crate::security::lock();
-                self.locked = l;
+                match msg {
+                    HostMsg::SessionLocked(l) => {
+                        self.session_locked = l;
+                        if !l {
+                            self.disconnected = false;
+                        }
+                    }
+                    HostMsg::Disconnected(d) => self.disconnected = d,
+                    _ => unreachable!(),
+                }
+                self.locked = self.session_locked || self.disconnected;
                 self.apply_pause();
-                if !l && self.calendar_day != crate::schedule_manager::today() {
+                if !self.locked && self.calendar_day != crate::schedule_manager::today() {
                     self.calendar_day = crate::schedule_manager::today();
                 }
             }
@@ -1870,7 +1920,9 @@ impl Runtime {
     fn check_power(&mut self) {
         let state =
             unsafe { SHQueryUserNotificationState() }.unwrap_or(QUERY_USER_NOTIFICATION_STATE(5));
-        let fullscreen = is_fullscreen_state(state.0);
+        let foreground = unsafe { GetForegroundWindow() };
+        let fullscreen = is_fullscreen_state(state.0)
+            && !desktop_class(&vitrine_desktop::util::class_name(foreground));
         if fullscreen != self.fullscreen {
             self.fullscreen = fullscreen;
             self.apply_pause();
@@ -1915,7 +1967,7 @@ impl Runtime {
     }
 
     fn start_registration(&mut self, key: u32, epoch: u64, kind: crate::roll_call::EntryKind) {
-        if self.edit.is_some() || crate::security::epoch() != Some(epoch) {
+        if self.edit.is_some() || crate::security::ui_epoch().ok().flatten() != Some(epoch) {
             return;
         }
         if !self
@@ -1988,9 +2040,9 @@ impl Runtime {
         };
         if k == crate::roll_call::Key::Close
             || !a.valid_context()
-            || Some(a.epoch) != crate::security::epoch()
+            || Some(a.epoch) != crate::security::ui_epoch().ok().flatten()
             || self.edit.is_some()
-            || !crate::security::activity()
+            || !crate::security::ui_activity()
         {
             self.end_registration();
             return;
@@ -2010,10 +2062,12 @@ impl Runtime {
         // launcher can handle a left click on a previously configured slot.
         let shortcut = crate::shortcuts::is_card(&self.widgets[i].entry);
         if shortcut && !matches!(ev.kind, PointerKind::RightDown | PointerKind::RightUp) {
-            if self.paused() || !crate::security::shortcuts_configured() {
+            if self.paused() || !crate::security::shortcuts_configured_now() {
+                self.widgets[i].pressed = None;
                 return;
             }
-        } else if !crate::security::is_unlocked() {
+        } else if !matches!(crate::security::ui_epoch(), Ok(Some(_))) {
+            self.widgets[i].pressed = None;
             return;
         }
         if (!shortcut || matches!(ev.kind, PointerKind::RightDown | PointerKind::RightUp))
@@ -2025,7 +2079,7 @@ impl Runtime {
                     | PointerKind::RightDown
                     | PointerKind::RightUp
             )
-            && !crate::security::activity()
+            && !crate::security::ui_activity()
         {
             return;
         }
@@ -2054,7 +2108,7 @@ impl Runtime {
                 };
                 if self.roll_call.as_ref().is_some_and(|a| a.key == live.key) {
                     self.registration_key(k);
-                } else if let Some(epoch) = crate::security::epoch() {
+                } else if let Some(epoch) = crate::security::ui_epoch().ok().flatten() {
                     let mode = live
                         .entry
                         .settings
@@ -2079,7 +2133,7 @@ impl Runtime {
                     && live.campus_active
                     && live.placeholder.is_none()
                     && !EDITING.load(std::sync::atomic::Ordering::Acquire)
-                    && let Some(epoch) = crate::security::epoch()
+                    && let Some(epoch) = crate::security::ui_epoch().ok().flatten()
                     && let Some(id) = duty_target(
                         &live.inst,
                         (ev.pt.x - r.left) as f32 / live.scale,
@@ -2095,7 +2149,7 @@ impl Runtime {
                 };
                 if self.roll_call.as_ref().is_some_and(|a| a.key == live.key) {
                     self.registration_key(k);
-                } else if let Some(epoch) = crate::security::epoch() {
+                } else if let Some(epoch) = crate::security::ui_epoch().ok().flatten() {
                     self.start_registration(live.key, epoch, crate::roll_call::EntryKind::DutySkip);
                 }
             }
@@ -2275,11 +2329,12 @@ impl Runtime {
             return;
         }
         if let Some(cmd) = cmd
-            && (matches!(cmd, 90..=92) || menu_epoch == crate::security::epoch())
+            && (matches!(cmd, 90..=92)
+                || (menu_epoch.is_some() && crate::security::ui_epoch() == Ok(menu_epoch)))
         {
             if matches!(cmd, 95..=97) {
                 if let Some(epoch) = menu_epoch
-                    && crate::security::activity()
+                    && crate::security::ui_activity()
                 {
                     match cmd {
                         95 => {
@@ -2319,17 +2374,16 @@ impl Runtime {
     }
 
     fn widget_menu(&mut self, i: usize, pt: POINT) {
-        if !crate::security::is_unlocked() {
+        let Ok(Some(menu_epoch)) = crate::security::ui_epoch() else {
             return;
-        }
+        };
         let items = widget_items();
-        let menu_epoch = crate::security::epoch();
         let anchor = crate::flyout::Anchor::Below(pt);
         if let Some(cmd) =
             crate::flyout::show(&self.gpu, &self.dc, self.hinst, anchor, &items, &menu_decor)
         {
             let id = self.widgets.get(i).map(|l| l.entry.id.clone());
-            if menu_epoch == crate::security::epoch() {
+            if crate::security::ui_epoch() == Ok(Some(menu_epoch)) {
                 self.command(cmd, id);
             }
         }
@@ -2337,7 +2391,7 @@ impl Runtime {
 
     pub(crate) fn command(&mut self, cmd: u32, instance: Option<String>) {
         if cmd == 90 {
-            crate::security::show_dialog(false);
+            crate::open_panel(None);
             return;
         }
         if cmd == 91 {
@@ -2349,7 +2403,7 @@ impl Runtime {
                 let _ = MessageBoxW(
                     None,
                     w!(
-                        "ClassWidget 0.11.0\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
+                        "ClassWidget 0.11.1\nA Desktop Widget Platform for Teachers\n\nClassWidget is based on Vitrine.\nVitrine 2.0.4 · MIT License\nCopyright (c) 2026 Emanuele Frascella\n\n管理操作空闲 5 分钟后自动锁定。"
                     ),
                     w!("关于 ClassWidget"),
                     MB_OK,
@@ -2360,7 +2414,7 @@ impl Runtime {
         // Never hold the mutation transaction across a synchronous message
         // to another UI thread. Opening a panel performs its own session check.
         if matches!(MenuCommand::decode(cmd), MenuCommand::Panel) {
-            if crate::security::activity() {
+            if crate::security::ui_activity() {
                 crate::open_panel(instance.as_deref());
             }
             return;
@@ -2372,7 +2426,7 @@ impl Runtime {
         if matches!(MenuCommand::decode(cmd), MenuCommand::Unknown) {
             return;
         }
-        if !crate::security::activity() {
+        if !crate::security::ui_activity() {
             return;
         }
         match MenuCommand::decode(cmd) {
@@ -2565,7 +2619,7 @@ impl Runtime {
         if !crate::security::is_unlocked() {
             return;
         }
-        if !crate::security::activity() {
+        if !crate::security::ui_activity() {
             return;
         }
         use crate::edit::Action;
@@ -3006,6 +3060,19 @@ fn is_paused(locked: bool, display_off: bool, fullscreen: bool, user_paused: boo
     locked || display_off || fullscreen || user_paused
 }
 
+// Presentation mode may stay active after returning to Explorer.
+fn desktop_class(class: &str) -> bool {
+    matches!(
+        class,
+        "Progman"
+            | "WorkerW"
+            | "SHELLDLL_DefView"
+            | "SysListView32"
+            | "VitrineWidget"
+            | "ClassWidgetDesktopHost"
+    )
+}
+
 /// `QUERY_USER_NOTIFICATION_STATE`: 2 = busy (full-screen app), 3 = D3D full
 /// screen, 4 = presentation mode.
 fn is_fullscreen_state(state: i32) -> bool {
@@ -3308,7 +3375,7 @@ unsafe extern "system" fn host_proc(
         WM_TIMER => push(HostMsg::Timer(wparam.0)),
         WM_HOTKEY if wparam.0 as i32 == HOTKEY_EDIT => push(HostMsg::CommandRequest(
             Runtime::CMD_EDIT,
-            crate::security::epoch(),
+            crate::security::ui_epoch().ok().flatten(),
         )),
         WM_DISPLAYCHANGE | WM_DPICHANGED => push(HostMsg::DisplayChanged),
         WM_SETTINGCHANGE => {
@@ -3325,7 +3392,9 @@ unsafe extern "system" fn host_proc(
             }
         }
         WM_WTSSESSION_CHANGE => match wparam.0 as u32 {
-            WTS_SESSION_LOCK | 2 | 4 | 6 => push(HostMsg::SessionLocked(true)),
+            WTS_SESSION_LOCK | 6 => push(HostMsg::SessionLocked(true)),
+            2 | 4 => push(HostMsg::Disconnected(true)),
+            1 | 3 => push(HostMsg::Disconnected(false)),
             WTS_SESSION_UNLOCK => push(HostMsg::SessionLocked(false)),
             _ => {}
         },
@@ -3352,10 +3421,10 @@ unsafe extern "system" fn host_proc(
             push(HostMsg::AttendanceKey(crate::roll_call::Key::Close))
         }
         WM_CLOSE => {
-            if crate::security::is_unlocked() {
+            if matches!(crate::security::ui_epoch(), Ok(Some(_))) {
                 push(HostMsg::CommandRequest(
                     Runtime::CMD_QUIT,
-                    crate::security::epoch(),
+                    crate::security::ui_epoch().ok().flatten(),
                 ));
             }
         }
@@ -3464,7 +3533,10 @@ pub fn run() -> Result<(), String> {
         let mut msg = MSG::default();
         'outer: loop {
             mark(Stage::Messages);
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            for _ in 0..128 {
+                if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    break;
+                }
                 if msg.message == WM_QUIT {
                     break 'outer;
                 }
@@ -3691,6 +3763,39 @@ mod tests {
     }
 
     // ── tray callback ──
+
+    #[test]
+    fn pointer_burst_keeps_clicks_and_activation_breaks_modal_menu() {
+        INBOX.with_borrow_mut(|q| q.clear());
+        let pointer = |x, key, kind| {
+            push(HostMsg::Pointer(PointerEvent {
+                kind,
+                key,
+                pt: POINT { x, y: 0 },
+                wheel: 0,
+            }))
+        };
+        for i in 0..10000 {
+            pointer(i, 3, PointerKind::Move);
+        }
+        pointer(1, 3, PointerKind::Down);
+        pointer(2, 3, PointerKind::Move);
+        pointer(3, 4, PointerKind::Move);
+        pointer(4, 4, PointerKind::Up);
+        assert!(!interrupt_menu());
+        push(HostMsg::Activate);
+        assert!(interrupt_menu());
+        INBOX.with_borrow_mut(|q| {
+            assert_eq!(q.len(), 6);
+            assert!(matches!(q.front(),Some(HostMsg::Pointer(p)) if p.pt.x==9999));
+            q.clear();
+        });
+        push(HostMsg::SessionLocked(true));
+        assert!(interrupt_menu());
+        INBOX.with_borrow_mut(|q| q.clear());
+        assert!(desktop_class("WorkerW") && desktop_class("Progman"));
+        assert!(!desktop_class("screenClass"));
+    }
 
     #[test]
     fn tray_events_that_open_the_menu() {
@@ -4026,7 +4131,18 @@ mod tests {
             one(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK as usize, 0),
             HostMsg::SessionLocked(false)
         ));
-        assert!(host(WM_WTSSESSION_CHANGE, 0x1, 0).1.is_empty());
+        for code in [1, 3] {
+            assert!(matches!(
+                one(WM_WTSSESSION_CHANGE, code, 0),
+                HostMsg::Disconnected(false)
+            ));
+        }
+        for code in [2, 4] {
+            assert!(matches!(
+                one(WM_WTSSESSION_CHANGE, code, 0),
+                HostMsg::Disconnected(true)
+            ));
+        }
 
         use windows::Win32::System::Power::POWERBROADCAST_SETTING;
         use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;

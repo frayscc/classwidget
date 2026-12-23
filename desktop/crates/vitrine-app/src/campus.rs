@@ -737,7 +737,9 @@ impl Campus {
             });
         }
         if matches!(cmd, Command::Status) {
-            return authorized(&mut |s| {
+            return crate::security::try_campus_session(epoch, || {
+                let mut s = self.ui_state().ok_or("同步中，请稍后重试")?;
+                s.discard_other_sessions(Some(epoch));
                 let mut status = s.summary(epoch);
                 status["attendanceManaged"] = json!(s.stored.attendance_managed);
                 status["attendanceRevision"] = json!(

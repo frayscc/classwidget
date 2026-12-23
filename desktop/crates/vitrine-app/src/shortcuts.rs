@@ -7,6 +7,8 @@ use std::{
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
 };
 use vitrine_widgets::layout::{Instance, Layout};
 use windows::{
@@ -23,6 +25,68 @@ const LIMIT: usize = 12;
 const MISSING: &str = "目标已移动或不可用，请在组件设置中重新添加。";
 const LOCAL: &str = "请选择本机磁盘上的文件夹或 .exe 程序。";
 const INVALID: &str = "快捷方式数据不可用，请移除此组件并重新添加。";
+
+// A wedged shell extension or an unattended modal dialog must consume at
+// most one permit. Never enqueue latent clicks or wait on the desktop STA.
+pub(crate) struct WorkLimit {
+    active: AtomicUsize,
+    max: usize,
+}
+
+pub(crate) struct Permit(&'static WorkLimit);
+
+impl WorkLimit {
+    pub(crate) const fn new(max: usize) -> Self {
+        Self {
+            active: AtomicUsize::new(0),
+            max,
+        }
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.active.load(Ordering::Relaxed) >= self.max
+    }
+
+    pub(crate) fn try_begin(&'static self) -> Option<Permit> {
+        let mut active = self.active.load(Ordering::Relaxed);
+        while active < self.max {
+            match self.active.compare_exchange(
+                active,
+                active + 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Some(Permit(self)),
+                Err(latest) => active = latest,
+            }
+        }
+        None
+    }
+
+    pub(crate) fn try_run(
+        &'static self,
+        name: &'static str,
+        work: impl FnOnce() + Send + 'static,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        let permit = self.try_begin()?;
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let _permit = permit;
+                work();
+            })
+            .ok()
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+// Keep one launch available even if a different application is unresponsive.
+static LAUNCHES: WorkLimit = WorkLimit::new(2);
 
 pub fn is_card(i: &Instance) -> bool {
     i.package == crate::data_core::TEACHING_PACKAGE && i.widget == "shortcuts"
@@ -426,34 +490,34 @@ pub fn save(path: &Path, change: Change) -> Result<(), String> {
     layout.save(path).map_err(|e| e.to_string())
 }
 
-fn launch(entry: &Instance, slot: usize) -> Result<(), String> {
+fn current(entry: &Instance, layout: &Layout) -> bool {
     // If a settings commit has not reached the rendered card yet, fail closed.
-    let layout = Layout::load(&vitrine_widgets::paths::layout_path()).map_err(|_| INVALID)?;
-    let current = layout
+    layout
         .instance(&entry.id)
-        .filter(|i| is_card(i) && revision(i) == revision(entry))
-        .ok_or(INVALID)?;
-    let items = read(current)?;
+        .is_some_and(|i| is_card(i) && i.settings.get(KEY) == entry.settings.get(KEY))
+}
+
+fn launch(entry: &Instance, slot: usize, clicked: Instant) -> Result<(), String> {
+    let items = read(entry)?;
     let item = items.get(slot).ok_or(INVALID)?;
-    if let Some(target) = item.shell_target()? {
-        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-        let result = unsafe {
-            ShellExecuteW(
-                None,
-                w!("open"),
-                &HSTRING::from(target),
-                None,
-                None,
-                SW_SHOWNORMAL,
-            )
-        };
-        if result.0 as isize <= 32 {
-            return Err("打开失败，请检查系统默认应用。".into());
+    // Reconfirm after potentially slow DPAPI, COM setup or local path validation.
+    // A desktop click is a public action and must not extend the admin session.
+    let validate = || -> Result<(), String> {
+        if !crate::security::shortcuts_configured()
+            || !Layout::load(&vitrine_widgets::paths::layout_path())
+                .is_ok_and(|l| current(entry, &l))
+            || clicked.elapsed() > Duration::from_secs(5)
+        {
+            return Err("快捷方式暂时不可用，请重试。".into());
         }
-        return Ok(());
+        Ok(())
+    };
+    if let Some(target) = item.shell_target()? {
+        return crate::shellapi::open_checked(&target, validate);
     }
-    command(item)?
-        .spawn()
+    let mut cmd = command(item)?;
+    validate()?;
+    cmd.spawn()
         .map(drop)
         .map_err(|_| "打开失败，请检查文件是否可用以及访问权限。".into())
 }
@@ -481,23 +545,75 @@ fn command(item: &Item) -> Result<Command, String> {
 }
 
 pub fn open(entry: &Instance, slot: usize) {
-    if let Err(reason) = launch(entry, slot) {
-        let _ = std::thread::Builder::new()
-            .name("shortcut-message".into())
-            .spawn(move || unsafe {
+    if !is_card(entry) || slot >= LIMIT {
+        return;
+    }
+    let clicked = Instant::now();
+    let entry = entry.clone();
+    let _ = LAUNCHES.try_run("shortcut-open", move || {
+        if let Err(reason) = launch(&entry, slot, clicked) {
+            unsafe {
                 let _ = MessageBoxW(
                     None,
                     &HSTRING::from(reason.as_str()),
                     w!("ClassWidget · 快捷方式"),
                     MB_ICONINFORMATION | MB_OK,
                 );
-            });
-    }
+            }
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_launch_does_not_run_on_the_caller_or_queue_later_clicks() {
+        static LIMIT: WorkLimit = WorkLimit::new(2);
+        let caller = std::thread::current().id();
+        let mut running = Vec::new();
+        for _ in 0..2 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let job = LIMIT
+                .try_run("blocked-launch", move || {
+                    assert_ne!(std::thread::current().id(), caller);
+                    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                })
+                .unwrap();
+            running.push((tx, job));
+        }
+        assert!(LIMIT.busy());
+        assert!(
+            LIMIT
+                .try_run("overflow", || panic!("queued stale click"))
+                .is_none()
+        );
+        for (tx, job) in running {
+            tx.send(()).unwrap();
+            job.join().unwrap();
+        }
+        assert!(!LIMIT.busy());
+        LIMIT.try_run("recovered", || {}).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn asynchronous_launch_rejects_replaced_or_removed_slots() {
+        let mut layout: Layout = serde_json::from_value(json!({"instances":[{
+            "id":"card","package":"dev.classwidget.teaching","widget":"shortcuts",
+            "monitor":"primary","x":0,"y":0,"w":4,"h":4,
+            "settings":{"_localShortcutsV1":"first"}
+        }]}))
+        .unwrap();
+        let rendered = layout.instances[0].clone();
+        assert!(current(&rendered, &layout));
+        layout.instances[0]
+            .settings
+            .insert(KEY.into(), json!("second"));
+        assert!(!current(&rendered, &layout));
+        layout.instances.clear();
+        assert!(!current(&rendered, &layout));
+    }
 
     #[test]
     fn folder_glyph_edits_preserve_the_target_and_read_legacy_rows() {

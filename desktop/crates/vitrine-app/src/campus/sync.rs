@@ -225,7 +225,12 @@ fn sync_loop(campus: &Campus) {
             campus.flush_receipt(&api);
             campus.reconcile_operation(&api);
         }
-        let epoch = crate::security::epoch();
+        // A local credential change/commit can own the authority for a long
+        // time. Skip only the optional roster preview, never the next display
+        // poll. Contention is not a lock/unlock transition.
+        let Ok(epoch) = crate::security::ui_epoch() else {
+            continue;
+        };
         if last_epoch != epoch || first || notify || now >= preview_retry {
             last_epoch = epoch;
             preview_retry = now + Duration::from_secs(5);

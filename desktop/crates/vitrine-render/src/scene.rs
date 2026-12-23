@@ -376,8 +376,10 @@ impl Scene {
                         .start(id, format!("a:{name}"), from, to, &spec, now);
                 }
                 let node = self.nodes.get_mut(&id).unwrap();
-                let layout_attr = matches!(name.as_str(), "src" | "width" | "height" | "viewBox")
-                    && !node.kind.is_shape();
+                // Layout snapshots flatten SVG primitives into Content::Svg. A paint-only
+                // update would keep drawing the previous geometry and colours indefinitely.
+                let layout_attr = node.kind.is_shape()
+                    || matches!(name.as_str(), "src" | "width" | "height" | "viewBox");
                 match node.attrs.iter_mut().find(|(k, _)| *k == name) {
                     Some((_, v)) if *v == value => return,
                     Some((_, v)) => *v = value,

@@ -37,7 +37,7 @@ mod store;
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "ClassWidget 0.11.0
+    "ClassWidget 0.11.1
 
 USAGE:
   classwidget                         run ClassWidget (tray icon, widgets on the desktop)
@@ -85,6 +85,20 @@ pub fn open_panel_page(page: &str) {
 }
 
 fn spawn_panel(args: Option<[&str; 2]>) {
+    // The panel runs its own message pump. A frozen panel (WM_COPYDATA),
+    // password verification or process startup must not block the desktop STA.
+    static LAUNCH: shortcuts::WorkLimit = shortcuts::WorkLimit::new(1);
+    let owned = args.map(|a| a.map(str::to_owned));
+    if LAUNCH
+        .try_run("management-launch", move || {
+            forward_or_launch(owned.as_ref().map(|a| [a[0].as_str(), a[1].as_str()]));
+        })
+        .is_none()
+    {
+        log::warn!("management launch busy or unavailable");
+    }
+}
+fn forward_or_launch(args: Option<[&str; 2]>) {
     if !security::is_unlocked() {
         security::show_dialog(false);
         return;
@@ -308,7 +322,7 @@ fn main() {
         Cmd::Version => {
             attach_console();
             println!(
-                "ClassWidget 0.11.0 (Vitrine engine {})",
+                "ClassWidget 0.11.1 (Vitrine engine {})",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -388,7 +402,7 @@ fn main() {
                 }
             }
             log::info!(
-                "ClassWidget 0.11.0 (engine {}) starting",
+                "ClassWidget 0.11.1 (engine {}) starting",
                 env!("CARGO_PKG_VERSION")
             );
             if let Err(e) = runtime::run() {

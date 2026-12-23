@@ -41,7 +41,7 @@ fn frame(w: u32, h: u32) -> (f32, Transform2D) {
 
 impl Request {
     pub(super) fn paint(self, runtime: &mut Runtime) {
-        if crate::security::epoch() != Some(self.epoch) {
+        if crate::security::ui_epoch() != Ok(Some(self.epoch)) {
             return;
         }
         let mut frames = Map::new();
