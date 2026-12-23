@@ -409,3 +409,48 @@ test("SQLite: background duty cutoff works with no connected devices or sessions
   assert.equal(events[0].date,day);
   assert.equal(events[0].actor.kind,"system");
 });
+
+test("SQLite: penalty retains the previous captain across a restart and the 18:00 cutoff never adds credit",async t=>{
+  const {get,post,put,token,password,login,restart,sweep,advance,nextDay}=await campus(t);
+  await post("/installation",{},{token,username:"admin",password},201);
+  const admin=await login();
+  let auth=admin.auth;
+  const room=await post("/admin/classes",auth,op({name:"罚值测试班"}),201);
+  const path="/classes/"+room.classId;
+  await put("/admin"+path+"/members/"+admin.id,auth,op({role:"homeroom"}));
+  await put(path+"/roster",auth,op({rosterRevision:0,students}));
+  await put(path+"/calendar",auth,op({calendarRevision:0,terms}));
+  await put(path+"/duty/plan",auth,op({plan:seed.plans.weekly,effectiveFrom:day,
+    guard:{rosterRevision:1,calendarRevision:1,planRevision:0}}));
+  const days=async()=> (await get(path+"/duty/days?from="+day+"&to=2026-12-18",auth)).days;
+  const plan=()=>get(path+"/duty/plan",auth);
+  const [today,target,next]=await days();
+  const penalty={sourceDate:day,leaderId:today.actualStudentId};
+  const action=op({type:"override",date:target.date,guard:target.guard,
+    target:{kind:"group",groupId:today.group.groupId,penalty}});
+  const result=await post(path+"/duty/actions",auth,action);
+  await restart();
+  auth=(await login()).auth;
+  assert.deepEqual(await post(path+"/duty/actions",auth,action),result);
+  assert.deepEqual((await plan()).penalties,[{date:target.date,group:today.group,penalty}]);
+  nextDay();
+  auth=(await login()).auth;
+  const [original,replacement,after]=await days();
+  assert.deepEqual(original.service.group,today.group);
+  assert.deepEqual(replacement.penalty,penalty);
+  assert.equal(replacement.actualStudentId,today.actualStudentId);
+  assert.deepEqual(after.group,next.group);
+  const before=await plan();
+  assert.equal(before.counts.find(s=>s.studentId===penalty.leaderId).count,1);
+  advance(8*3600_000);
+  await sweep();
+  await restart();
+  auth=(await login()).auth;
+  assert.deepEqual((await plan()).counts,before.counts);
+  const confirmed=(await days())[1].service;
+  assert.equal(confirmed.automatic,true);
+  assert.deepEqual(confirmed.penalty,penalty);
+  assert.equal(confirmed.actual.studentId,penalty.leaderId);
+  assert.equal((await get(path+"/duty/records?termId=term-a",auth)).items.filter(
+    r=>r.type==="confirm" && r.fact.penalty).length,1);
+});

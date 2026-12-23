@@ -1587,6 +1587,12 @@ export interface components {
             }[];
         } & (unknown & unknown & unknown);
         PlanState: {
+            penalties?: {
+                /** Format: date */
+                date: string;
+                group: components["schemas"]["GroupRef"];
+                penalty: components["schemas"]["DutyPenalty"];
+            }[];
             revisions: components["schemas"]["Revisions"];
             plan: components["schemas"]["PlanDraft"] | null;
             effectiveFrom: string | null;
@@ -1659,6 +1665,7 @@ export interface components {
             name: string;
         };
         Day: {
+            penalty?: components["schemas"]["DutyPenalty"];
             /** Format: date */
             date: string;
             termId: string | null;
@@ -1712,7 +1719,14 @@ export interface components {
             type: "override";
             target: components["schemas"]["GroupOverride"] | components["schemas"]["OtherOverride"];
         };
+        /** @description 罚值沿用来源当天实际组长，保留履职事实，不计入次数或组内轮流。 */
+        DutyPenalty: {
+            /** Format: date */
+            sourceDate: string;
+            leaderId: components["schemas"]["Id"];
+        };
         GroupOverride: {
+            penalty?: components["schemas"]["DutyPenalty"];
             /** @constant */
             kind: "group";
             groupId: string;
@@ -1763,6 +1777,7 @@ export interface components {
             name: string;
         };
         ServiceFact: {
+            penalty?: components["schemas"]["DutyPenalty"];
             termId: string;
             group: components["schemas"]["GroupRef"];
             members: {
@@ -2117,6 +2132,7 @@ export interface components {
             expiresAt: string;
         };
         ServiceSummary: {
+            penalty?: components["schemas"]["DutyPenalty"];
             automatic?: boolean;
             eventId: components["schemas"]["Id"];
             group: components["schemas"]["GroupRef"];

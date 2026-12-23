@@ -57,8 +57,9 @@ import {
 } from './schedule';
 import { AccessStatus, Login, Setup, useInstallation } from './auth';
 import { SchoolAdmin } from './admin';
-import { Records } from './records';
+import { dutyRecordLabel, Records } from './records';
 import { DutyActionModal, type DutyDialog } from './duty-actions';
+import { PenaltyModal, type PenaltyEntry } from './penalty';
 import { DeviceSettings, RosterSettings } from './class-settings';
 import { Counts, DutyMode } from './duty-settings';
 import { checkOperation, UncertainOperation, writeClass, type ClassApi } from './class-api';
@@ -968,6 +969,7 @@ function App() {
                 key={draftKey}
                 today={record.data.today}
                 published={record.data.plan.plan}
+                penalties={record.data.plan.penalties ?? []}
                 goCaptain={directCaptain}
                 onRecords={() => setPage('records')}
                 week={record.data.week}
@@ -1282,6 +1284,7 @@ function deviceState(device?: Device) {
 function Today({
   today,
   published,
+  penalties,
   goCaptain,
   onRecords,
   week,
@@ -1306,6 +1309,7 @@ function Today({
 }: {
   today: Day;
   published: Plan | null;
+  penalties: PenaltyEntry[];
   goCaptain: (groupId: string) => void;
   onRecords: () => void;
   week: Day[];
@@ -1330,6 +1334,7 @@ function Today({
 }) {
   const [review, setReview] = useState(false);
   const [daily, setDaily] = useState<DutyDialog | null>(null);
+  const [penalty, setPenalty] = useState<PenaltyEntry | 'new' | null>(null);
   const api: ClassApi = { scenario, basePath, csrf, editable, date: today.date };
   const [challenge, setChallenge] = useState<{
     id: string;
@@ -1338,6 +1343,7 @@ function Today({
   }>();
   useEffect(() => {
     if (!editable) {
+      setPenalty(null);
       setDaily(null);
       setReview(false);
       setChallenge(undefined);
@@ -1438,7 +1444,8 @@ function Today({
                     {status}
                   </span>
                 )}
-                {today.source === 'override' && <span className="label">临时换组</span>}
+                {today.penalty ? <span className="label warm">罚值 · 不计次</span>
+                  : today.source === 'override' && <span className="label">临时换组</span>}
               </div>
               {leader && (
                 <div className="hero-leader">
@@ -1454,7 +1461,9 @@ function Today({
                   {counts.find((row) => row.studentId === leader.studentId)?.count ?? 0} 次
                 </p>
               )}
-              {today.plannedStudentId && (
+              {today.penalty ? (
+                <p className="muted">沿用 {dateLabel(today.penalty.sourceDate)} 的组长</p>
+              ) : today.plannedStudentId && (
                 <p className="muted">
                   计划组长{' '}
                   {today.serviceConfirmed && today.service
@@ -1466,7 +1475,7 @@ function Today({
                 {incident
                   ? '今日已有原组履职记录。'
                   : today.serviceConfirmed
-                    ? today.service?.automatic ? '18:00 自动计次，可在履职与违纪中更正。' : '履职记录已保存。'
+                    ? today.service?.automatic ? '18:00 自动确认，可在履职与违纪中更正。' : '履职记录已保存。'
                     : !today.group
                       ? '今日没有可确认的值日安排。'
                       : !today.actualStudentId
@@ -1485,7 +1494,7 @@ function Today({
                                   ? '请核对实际到岗情况。'
                                   : '正在核对带队人选请假状态。'}
               </p>
-              {today.autoConfirmPending && <p className="muted">18:00 按届时带队人自动计次，请假也计入。</p>}
+              {today.autoConfirmPending && <p className="muted">{today.penalty ? '18:00 自动确认罚值，不累计组长次数。' : '18:00 按届时带队人自动计次，请假也计入。'}</p>}
               {editable && today.group && !today.service && (
                 <button
                   className="btn p"
@@ -1509,12 +1518,12 @@ function Today({
                         去指定组长
                       </button>
                     )}
-                  {today.group && today.plannedStudentId && !today.service && (
+                  {today.group && today.plannedStudentId && !today.service && !today.penalty && (
                     <button className="btn" onClick={() => setDaily({ kind: 'nominate' })}>
                       安排代班
                     </button>
                   )}
-                  {published && (today.group || today.source === 'override') && (
+                  {published && !today.penalty && (today.group || today.source === 'override') && (
                     <button className="text-btn" onClick={() => setDaily({ kind: 'override' })}>
                       换组
                     </button>
@@ -1577,6 +1586,9 @@ function Today({
           <section className="box week-card">
             <div className="section-heading">
               <h2>本周安排</h2>
+              {editable && published && (
+                <button className="btn compact" onClick={() => setPenalty('new')}>安排罚值</button>
+              )}
               <button className="text-btn compact" onClick={onRules}>
                 调整规则 <ArrowRight size={14} />
               </button>
@@ -1589,7 +1601,9 @@ function Today({
                 <time dateTime={day.date}>{day.date.slice(5).replace('-', '/')}</time>
                 <b>{day.group?.name ?? dayState[day.state]}</b>
                 <small>
-                  {day.date === today.date
+                  {day.penalty
+                    ? day.date === today.date ? '今日罚值' : '罚值'
+                    : day.date === today.date
                     ? '今天'
                     : day.serviceConfirmed
                       ? '已履职'
@@ -1597,6 +1611,14 @@ function Today({
                         ? calendarNote(terms, day.date)
                         : ''}
                 </small>
+              </div>
+            ))}
+            {penalties.map((entry) => (
+              <div className="penalty-entry" key={entry.date}>
+                <span>{dateLabel(entry.date)} · {entry.group.name}罚值 · {name(entry.penalty.leaderId)}</span>
+                {editable && !(entry.date === today.date && today.service) && (
+                  <button className="text-btn compact" onClick={() => setPenalty(entry)}>管理罚值</button>
+                )}
               </div>
             ))}
           </section>
@@ -1623,17 +1645,7 @@ function Today({
               <div className="item" key={row.eventId}>
                 <time dateTime={row.date}>{dateLabel(row.date)}</time>
                 <span className="label">
-                  {row.type === 'confirm'
-                    ? row.fact.substitute
-                      ? '代班'
-                      : '履职'
-                    : row.type === 'skip'
-                      ? '逃值日'
-                      : row.type === 'override'
-                        ? '换组'
-                        : row.type === 'nominate'
-                          ? '指定带队人'
-                          : '撤销记录'}
+                  {dutyRecordLabel(row)}
                 </span>
                 {row.type === 'confirm' && (
                   <>
@@ -1757,6 +1769,18 @@ function Today({
           </small>
         </section>
       </div>
+      {penalty && editable && (
+        <PenaltyModal
+          api={api}
+          terms={terms}
+          students={students}
+          entry={penalty === 'new' ? undefined : penalty}
+          refresh={refresh}
+          onDone={onNotice}
+          onBusy={onBusy}
+          onClose={() => setPenalty(null)}
+        />
+      )}
       {daily && editable && (
         <DutyActionModal
           api={api}
@@ -1784,6 +1808,7 @@ function Today({
           <p>
             {today.group?.name} · 实际带队人 <strong>{name(today.actualStudentId)}</strong>
           </p>
+          {today.penalty && <p className="note">本次为罚值，只记录履职，不累计组长次数。</p>}
           {!challenge && leave.data?.state === 'unknown' && (
             <p className="inline-note">请假信息未知。确认前请核对学生实际到岗情况。</p>
           )}
@@ -1980,7 +2005,9 @@ function ScheduleFooter({
                       </span>
                     )}
                     <small>
-                      {index === 0
+                      {day.penalty
+                        ? '罚值 · 不计次'
+                        : index === 0
                         ? '今天'
                         : day.source === 'makeup'
                           ? '补课日'

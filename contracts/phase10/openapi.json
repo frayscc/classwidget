@@ -4393,6 +4393,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "penalties": {"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"date":{"type":"string","format":"date"},"group":{"$ref":"#/components/schemas/GroupRef"},"penalty":{"$ref":"#/components/schemas/DutyPenalty"}},"required":["date","group","penalty"]}},
           "revisions": {"$ref":"#/components/schemas/Revisions"},
           "plan": {"anyOf":[{"$ref":"#/components/schemas/PlanDraft"},{"type":"null"}]},
           "effectiveFrom": {"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},
@@ -4537,6 +4538,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "penalty": {"$ref":"#/components/schemas/DutyPenalty"},
           "date": {"type":"string","format":"date"},
           "termId": {
             "anyOf": [
@@ -4631,10 +4633,29 @@
         },
         "required": ["operationId","date","guard","type","target"]
       },
+      "DutyPenalty": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "罚值沿用来源当天实际组长，保留履职事实，不计入次数或组内轮流。",
+        "properties": {
+          "sourceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "leaderId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "sourceDate",
+          "leaderId"
+        ]
+      },
       "GroupOverride": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "penalty": {"$ref":"#/components/schemas/DutyPenalty"},
           "kind": {"const":"group"},
           "groupId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"}
         },
@@ -4719,6 +4740,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "penalty": {"$ref":"#/components/schemas/DutyPenalty"},
           "termId": {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9._~-]*$"},
           "group": {"$ref":"#/components/schemas/GroupRef"},
           "members": {
@@ -5409,6 +5431,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "penalty": {"$ref":"#/components/schemas/DutyPenalty"},
           "automatic": {"type":"boolean"},
           "eventId": {"$ref":"#/components/schemas/Id"},
           "group": {"$ref":"#/components/schemas/GroupRef"},

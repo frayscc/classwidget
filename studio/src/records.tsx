@@ -21,6 +21,15 @@ export const recordTypes = {
   override: '调整值日组',
 };
 
+export function dutyRecordLabel(row: Schema<'Record'>) {
+  if (row.type === 'confirm') {
+    if (row.fact.penalty) return '罚值履职 · 不计次';
+    if (row.fact.substitute) return '代班';
+  }
+  if (row.type === 'override' && row.day.penalty) return '安排罚值';
+  return recordTypes[row.type];
+}
+
 export function Records({
   api,
   today,
@@ -184,7 +193,7 @@ export function Records({
       {view === 'groups' && summary.data && (
         <>
           <p className="muted">
-            代班已计入履职。{summary.data.historyFrom && '联网明细起始日 ' + summary.data.historyFrom}
+            代班计入履职。罚值计入已排天数，不累计组长履职次数。{summary.data.historyFrom && '联网明细起始日 ' + summary.data.historyFrom}
           </p>
           <div className="table-scroll">
             <table>
@@ -239,7 +248,7 @@ export function Records({
                     <tr key={row.eventId}>
                       <td>{dateLabel(row.date)}</td>
                       <td>
-                        {row.type === 'confirm' && row.fact.substitute ? '代班' : recordTypes[row.type]}
+                        {dutyRecordLabel(row)}
                       </td>
                       <td>
                         {row.type === 'confirm'
@@ -258,6 +267,12 @@ export function Records({
                               : '原记录 ' + ('reverses' in row ? row.reverses : '')}
                       </td>
                       <td>
+                        {row.type === 'confirm' && row.fact.penalty && (
+                          <p>原值日日期 {row.fact.penalty.sourceDate}</p>
+                        )}
+                        {'day' in row && row.day.penalty && (
+                          <p>原值日日期 {row.day.penalty.sourceDate}</p>
+                        )}
                         {'correction' in row && row.correction && <p>{row.correction.reason}</p>}
                         {fact?.reversedBy && <span className="label">已撤销</span>}
                         <small>

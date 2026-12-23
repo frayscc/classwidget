@@ -62,17 +62,23 @@ export function assign(plan, terms, date, override) {
   return {state:"scheduled", source:day.source, group:plan.groups[step % plan.groups.length], term};
 }
 
+// A penalty is a real assignment and an auditable service, but never a turn
+// in either leadership algorithm, even after reversal or historical correction.
+export function countsForLeadership(event) {
+  return event.type==="confirm" && !event.reversedBy && !event.fact.penalty;
+}
+
 export function leader(group, dutyMode, students, records, balances, periodId, date, rotationNext = {}, retiredCredits = new Set(), rotationRecords = records) {
   const members = group.members.map(member => students.find(student => student.studentId === member.studentId))
     .filter(student => student?.active);
   const strategy = dutyMode === "flexible" ? "least" : group.leadership.policy;
   if (!members.length) return null;
-  const previous = records.filter(event => event.date < date && event.type === "confirm"
-    && !event.reversedBy && event.fact.group.groupId === group.groupId);
+  const previous = records.filter(event => event.date < date && countsForLeadership(event)
+    && event.fact.group.groupId === group.groupId);
   const byId = id => members.find(member => member.studentId === id);
   if (strategy === "fixed") return byId(group.leadership.captainId)?.studentId ?? null;
   if (strategy === "rotate") {
-    const last=rotationRecords.filter(event=>event.date<date && event.type==="confirm" && !event.reversedBy &&
+    const last=rotationRecords.filter(event=>event.date<date && countsForLeadership(event) &&
       event.fact.group.groupId===group.groupId && event.fact.policy==="rotate").toSorted((a,b)=>textOrder(a.date,b.date)).at(-1);
     if (!last) return byId(rotationNext[group.groupId])?.studentId ?? members[0].studentId;
     const at = members.findIndex(member => member.studentId === last.fact.planned.studentId);

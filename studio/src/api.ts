@@ -75,11 +75,24 @@ export async function request<T>(
   return result;
 }
 
+const dutyErrors: Record<string, string> = {
+  PENALTY_SOURCE_DATE_INVALID: '请选择今天或以前的原值日日期，且必须早于罚值日期。',
+  PENALTY_SOURCE_CHANGED: '原值日安排已变化，请核对组别和实际带队人。',
+  PENALTY_LEADER_NOT_IN_GROUP: '原组长已不在罚值组，请先核对该组成员。',
+  PENALTY_LEADER_FIXED: '罚值须由原值日组长带队，不能指定其他人。',
+  SERVICE_ALREADY_CONFIRMED: '当天已确认履职。如需改动，请先撤销该次履职。',
+  OVERRIDE_REQUIRES_SCHOOL_DAY: '当天停课或休息，请改选上课日。',
+  OVERRIDE_DATE_OR_PLAN_INVALID: '请确认日期为今天或以后，并已发布排班。',
+  GROUP_UNKNOWN: '组别已变化，请核对当前排班。',
+};
+
 export function errorText(error: unknown) {
   if (error instanceof Error && error.message === 'UNKNOWN_OPERATION')
     return '提交结果待核对。请查询原操作，避免重复提交。';
   if (error instanceof ApiError && error.status === 401) return '登录信息无效或会话已过期。';
   if (error instanceof ApiError && error.status === 403) return '当前账号没有这项操作权限。';
+  if (error instanceof ApiError && error.reason && Object.hasOwn(dutyErrors, error.reason))
+    return dutyErrors[error.reason];
   if (
     error instanceof ApiError &&
     error.code === 'BUSINESS_RULE' &&

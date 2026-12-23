@@ -1,3 +1,47 @@
+.penalty-entry,
+.penalty-preview {
+  margin-top: 10px;
+  padding: 10px 13px;
+  background: var(--ice);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.penalty-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.penalty-entry button {
+  flex: none;
+}
+.penalty-preview strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--blue);
+}
+.penalty-dates {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.penalty-dates input {
+  width: 100%;
+  min-width: 0;
+}
+.penalty-dates svg {
+  margin-top: 27px;
+  color: var(--sub);
+}
+@media (max-width: 440px) {
+  .penalty-dates {
+    display: block;
+  }
+  .penalty-dates svg {
+    display: none;
+  }
+}
 textarea {
   color: var(--ink);
   background: var(--paper);

@@ -2,7 +2,7 @@ import {createServer} from "node:http";
 import {randomUUID, randomBytes, createHash} from "node:crypto";
 import {WebSocketServer} from "ws";
 import {openapi, routes, validateEvent, validator} from "./validation.mjs";
-import {addDays, assign, leader, findTerm, sourceDay, calendarIssue, planIssue} from "./rules.mjs";
+import {addDays, assign, leader, countsForLeadership, findTerm, sourceDay, calendarIssue, planIssue} from "./rules.mjs";
 import {projectTimetable, validateTimetable, validateTimetableVersion} from "./timetable-model.mjs";
 import {attendanceDisplay, attendanceHandlers, attendanceLeave} from "./attendance.mjs";
 import {announcementDisplay, announcementHandlers, publicAnnouncement} from "./announcements.mjs";
@@ -188,7 +188,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
   function serviceFact(d,student,actualId,periodId,verification) {
     return {termId:d.termId,group:d.group,members:d.members.map(m=>({student:student(m.studentId),area:m.area})),
       planned:student(d.plannedStudentId),actual:student(actualId),policy:d.leadership,verification,
-      periodId,substitute:d.plannedStudentId!==actualId};
+      periodId,substitute:d.plannedStudentId!==actualId,...d.penalty?{penalty:d.penalty}:{}};
   }
   function settleDate(c,d) {
     const {date,actualStudentId}=d;
@@ -199,7 +199,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
         c.records.some(e=>e.type==="confirm" && e.date===date)) return false;
     const eventId=id(),occurredAt=utc();
     const entry={requestId:eventId,operation:"automaticDuty",actor:"system",classId:c.classId,at:occurredAt,date};
-    if ((periodCounts(c,c.periodId).get(actualStudentId) ?? 0)>=9999) {
+    if (!d.penalty && (periodCounts(c,c.periodId).get(actualStudentId) ?? 0)>=9999) {
       audit({...entry,status:422,error:"COUNTER_LIMIT"});
       return false;
     }
@@ -209,7 +209,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       planRevision,calendarRevision,rosterRevision,fact,reversedBy:null});
     if (!c.nominations.get(date)?.temporary) c.nominations.delete(date);
     c.dayRevisions.set(date,(c.dayRevisions.get(date) ?? 0)+1);
-    c.revisions.counterRevision++;
+    if (!d.penalty) c.revisions.counterRevision++;
     c.revisions.recordsRevision++;
     audit({...entry,status:200});
     return true;
@@ -229,7 +229,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       c.sealed.set(date,COPY({allocation,students:c.students,groups:plan?.groups ?? [],
         periodId:c.periodId,rosterRevision:c.revisions.rosterRevision,planRevision:c.revisions.planRevision,
         calendarRevision:c.revisions.calendarRevision}));
-      if (service) c.rotationFacts.push(COPY(service));
+      if (service && countsForLeadership(service)) c.rotationFacts.push(COPY(service));
     }
     c.openDate=today;
     activateTerm(c,today);
@@ -276,11 +276,25 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     }
   }
 
+  // A new plan may keep a group but move its original leader. Preview and
+  // publication must agree on which one-day assignments require review.
+  function retainsOverride(plan,target) {
+    if (target?.kind!=="group") return true;
+    const group=plan?.groups.find(g=>g.groupId===target.groupId);
+    return !!group && (!target.penalty || group.members.some(m=>m.studentId===target.penalty.leaderId));
+  }
   function resolveDay(c,date,proposed) {
     const plan=proposed ?? currentPlan(c,date)?.plan;
     const previous=plan?.rotation && earlierContinuous(c,findTerm(c.terms,date));
     const allocationPlan=previous?{...plan,rotation:previous.plan.rotation}:plan;
-    const {state,source,group,term}=assign(allocationPlan,c.terms,date,c.overrides.get(date));
+    const target=c.overrides.get(date);
+    const override=retainsOverride(plan,target)?target:undefined;
+    const {state,source,group,term}=assign(allocationPlan,c.terms,date,override);
+    if (group && source==="override" && override.penalty) {
+      const {penalty}=override;
+      return {date,termId:term.termId,state,source,group:groupRef(group),members:group.members,
+        plannedStudentId:penalty.leaderId,actualStudentId:penalty.leaderId,leadership:"fixed",penalty};
+    }
     const forecastPeriod=term?.termId===c.counterTerm;
     const plannedStudentId=group ? leader(group,plan.duties,c.students,c.records,forecastPeriod?c.balances:{},
       forecastPeriod?c.periodId:null,date,forecastPeriod?c.rotationNext:{},c.retiredCredits,
@@ -296,7 +310,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
 
   function matchesService(allocation,fact) {
     const memberKeys=members=>members.map(({studentId,area})=>canonical([studentId,area])).sort();
-    return !!fact && fact.group.groupId===allocation.group?.groupId &&
+    return !!fact && fact.group.groupId===allocation.group?.groupId && same(fact.penalty,allocation.penalty) &&
       fact.planned.studentId===allocation.plannedStudentId && fact.policy===allocation.leadership &&
       same(memberKeys(allocation.members),memberKeys(fact.members.map(m=>({studentId:m.student.studentId,area:m.area}))));
   }
@@ -313,6 +327,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     return {...allocation,sealed:!!sealed,
       actualStudentId:confirmed?fact.actual.studentId:allocation.actualStudentId,
       service:fact?{eventId:event.eventId,group:fact.group,planned:fact.planned,actual:fact.actual,
+        ...fact.penalty?{penalty:fact.penalty}:{},
         ...event.actor.kind==="system"?{automatic:true}:{}}:null,
       ...date===dayAt() && allocation.actualStudentId && date>c.autoThrough &&
         !c.records.some(e=>e.type==="confirm" && e.date===date) ? {autoConfirmPending:true}:{},
@@ -433,6 +448,19 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     return status.state==="clear"?"clear":"unknown_unverified";
   }
 
+  function checkPenalty(c,date,group,target) {
+    const {sourceDate,leaderId}=target.penalty;
+    if (sourceDate>=date || sourceDate>dayAt()) rule("PENALTY_SOURCE_DATE_INVALID");
+    // Match the actual service, even if a later same-day override changed
+    // the displayed group. An unconfirmed day uses its current duty leader.
+    const source=getDays(c,sourceDate);
+    const previousGroup=source.service?.group ?? source.group;
+    const previousLeader=source.service?.actual.studentId ?? source.actualStudentId;
+    if (previousGroup?.groupId!==group.groupId || previousLeader!==leaderId) rule("PENALTY_SOURCE_CHANGED");
+    if (!group.members.some(m=>m.studentId===leaderId)) rule("PENALTY_LEADER_NOT_IN_GROUP");
+    studentSnapshot(c.students,leaderId);
+  }
+
   function action(ctx) {
     const {c,body,correction}=ctx;
     const {date,type}=body;
@@ -460,6 +488,9 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     if (correction) record.correction={reason:body.reason.trim(),replacesEventId:replaced?.eventId ?? null};
     const student=studentId=>studentSnapshot(historical?.students ?? c.students,studentId);
     if (type==="confirm" || type==="nominate") {
+      if (d.penalty && (type==="nominate" || body.actualStudentId!==d.penalty.leaderId)) {
+        rule(ctx.binding?"INVALID_LEADER_ACTION":"PENALTY_LEADER_FIXED");
+      }
       if (!d.group || body.groupId!==d.group.groupId || (type==="confirm" && !d.plannedStudentId) ||
         !d.members.some(m=>m.studentId===body.actualStudentId)) rule("INVALID_LEADER_ACTION");
       if (type==="nominate") {
@@ -477,12 +508,12 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
         if (!correction && d.actualStudentId!==body.actualStudentId) rule("ACTUAL_LEADER_CHANGED");
         const periodId=replaced?.fact.periodId ?? historical?.periodId ?? c.periodId;
         const actualCount=periodCounts(c,periodId).get(body.actualStudentId) ?? 0;
-        if (actualCount>=9999) rule("COUNTER_LIMIT");
+        if (!d.penalty && actualCount>=9999) rule("COUNTER_LIMIT");
         const verification=leaveCheck(ctx,body.actualStudentId);
         if (!c.nominations.get(date)?.temporary) c.nominations.delete(date);
         record.fact=serviceFact(d,student,body.actualStudentId,periodId,verification);
         record.reversedBy=null;
-        c.revisions.counterRevision++;
+        if (!d.penalty) c.revisions.counterRevision++;
       }
     } else if (type==="skip") {
       const who=student(body.studentId);
@@ -492,9 +523,12 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       record.reversedBy=null;
     } else if (type==="override") {
       if (date<dayAt() || !currentPlan(c,date)) rule("OVERRIDE_DATE_OR_PLAN_INVALID");
+      if (d.service && (d.penalty || d.service.penalty || body.target.penalty)) rule("SERVICE_ALREADY_CONFIRMED");
       if (body.target.kind==="group") {
         if (!sourceDay(findTerm(c.terms,date),date)) rule("OVERRIDE_REQUIRES_SCHOOL_DAY");
-        if (!currentPlan(c,date).plan.groups.some(g=>g.groupId===body.target.groupId)) rule("GROUP_UNKNOWN");
+        const group=currentPlan(c,date).plan.groups.find(g=>g.groupId===body.target.groupId);
+        if (!group) rule("GROUP_UNKNOWN");
+        if (body.target.penalty) checkPenalty(c,date,group,body.target);
       }
       c.nominations.delete(date);
       if (body.target.kind==="clear") c.overrides.delete(date);
@@ -505,7 +539,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       event.reversedBy=record.eventId;
       record.reverses=event.eventId;
       if (correction) record.correction.replacesEventId=event.eventId;
-      if (type==="undoService") c.revisions.counterRevision++;
+      if (type==="undoService" && !event.fact.penalty) c.revisions.counterRevision++;
     }
     const dayRevision=d.guard.dayRevision+1;
     c.dayRevisions.set(date,dayRevision);
@@ -521,7 +555,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
   function periodCounts(c,periodId) {
     const balances=periodId===c.periodId?c.balances:c.periodBalances.get(periodId) ?? {};
     const counts=new Map(Object.entries(balances));
-    for (const e of c.records) if (e.type==="confirm" && !e.reversedBy && e.fact.periodId===periodId && !c.retiredCredits.has(e.eventId)) {
+    for (const e of c.records) if (countsForLeadership(e) && e.fact.periodId===periodId && !c.retiredCredits.has(e.eventId)) {
       const studentId=e.fact.actual.studentId;
       counts.set(studentId,(counts.get(studentId) ?? 0)+1);
     }
@@ -530,7 +564,15 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
 
   function state(c) {
     const v=c.versions.at(-1);
+    const today=dayAt();
+    const penalties=[...c.overrides].filter(([date,target])=>date>=today && target.penalty)
+      .sort(([a],[b])=>a.localeCompare(b)).flatMap(([date,target])=>{
+        const plan=currentPlan(c,date)?.plan;
+        const group=plan?.groups.find(g=>g.groupId===target.groupId);
+        return group && retainsOverride(plan,target)?[{date,group:groupRef(group),penalty:target.penalty}]:[];
+      });
     return {revisions:c.revisions,plan:v?.plan ?? null,effectiveFrom:v?.effectiveFrom ?? null,
+      penalties,
       publishedBy:v?.publishedBy ?? null,publishedAt:v?.publishedAt ?? null,
       rulesVersion:"duty-2",counterPeriod:{periodId:c.periodId,termId:c.counterTerm},
       counts:[...periodCounts(c,c.periodId)].map(([studentId,count])=>({studentId,count}))};
@@ -547,7 +589,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     for (const group of c.versions.at(-1)?.plan.groups ?? []) {
       if (!retained.has(group.groupId) && !body.acknowledgedRemovedGroups?.includes(group.groupId)) rule("REMOVED_GROUP_REQUIRES_REVIEW");
     }
-    const invalid=[...c.overrides].filter(([date,o])=>date>=body.effectiveFrom && o.kind==="group" && !retained.has(o.groupId));
+    const invalid=[...c.overrides].filter(([date,o])=>date>=body.effectiveFrom && !retainsOverride(body.plan,o));
     if (invalid.some(([date,o])=>!body.acknowledgedRemovedOverrides?.some(x=>x.date===date && x.groupId===o.groupId))) {
       rule("REMOVED_OVERRIDE_REQUIRES_REVIEW");
     }
@@ -565,7 +607,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
           new Set(adjustment.entries.map(x=>x.studentId)).size!==adjustment.entries.length) rule("INVALID_COUNT_STUDENT");
         if (adjustment.entries.some(x=>(counts[x.studentId] ?? 0)!==x.previous)) versionConflict(c);
         for (const x of adjustment.entries) {
-          const credited=c.records.filter(event=>event.type==="confirm" && !event.reversedBy &&
+          const credited=c.records.filter(event=>countsForLeadership(event) &&
             event.fact.periodId===c.periodId && event.fact.actual.studentId===x.studentId && !c.retiredCredits.has(event.eventId));
           const retire=Math.max(0,credited.length-x.next);
           for (const event of credited.slice(0,retire)) c.retiredCredits.add(event.eventId);
@@ -891,7 +933,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       const groupIds=new Set(body.plan.groups.map(g=>g.groupId));
       const issues=(c.versions.at(-1)?.plan.groups ?? []).filter(g=>!groupIds.has(g.groupId))
         .map(g=>({path:"groups/"+g.groupId,code:"GROUP_REMOVED",message:g.name}));
-      for (const [date,o] of c.overrides) if (date>=body.from && o.kind==="group" && !groupIds.has(o.groupId)) {
+      for (const [date,o] of c.overrides) if (date>=body.from && !retainsOverride(body.plan,o)) {
         issues.push({path:"overrides/"+date,code:"OVERRIDE_REMOVED",message:o.groupId});
       }
       return {days:range(body.from,addDays(body.from,9)).map(date=>getDays(c,date,body.plan)),issues};
@@ -937,7 +979,7 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
       }
       for (const e of c.records) {
         if (e.reversedBy || e.fact?.termId!==query.termId || e.date<from || e.date>to) continue;
-        if (e.type==="confirm") {
+        if (countsForLeadership(e)) {
           const r=row(e.fact.group);
           r.services++;
           r.substitutes+=Number(e.fact.substitute);
@@ -1009,7 +1051,11 @@ export function createCampus({school, seed, now = Date.now, allowedOrigin, defau
     getDeviceContext:({c,binding})=>{
       const day=getDays(c,dayAt());
       delete day.autoConfirmPending;
-      if (day.service) delete day.service.automatic;
+      delete day.penalty;
+      if (day.service) {
+        delete day.service.automatic;
+        delete day.service.penalty;
+      }
       return {schoolId:binding.schoolId,classId:c.classId,bindingId:binding.bindingId,
         generation:binding.generation,today:dayAt(),isLeaveSource:c.source===binding.bindingId,
         students:c.students.filter(s=>s.active),day};

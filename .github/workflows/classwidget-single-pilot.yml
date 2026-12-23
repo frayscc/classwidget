@@ -2,7 +2,7 @@ name: ClassWidget Windows and single-container release
 on:
   push:
     branches: [main]
-    paths: ['desktop/crates/vitrine-app/src/brand.rs']
+    paths: ['desktop/crates/vitrine-app/src/brand.rs', 'deploy/single/server-release.json']
   workflow_dispatch:
 
 permissions:
@@ -12,8 +12,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows:
+  release:
     if: github.repository == 'frayscc/classwidget' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      source: ${{ steps.plan.outputs.source }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Select fresh build or pinned Windows installer
+        id: plan
+        run: |
+          node >> "$GITHUB_OUTPUT" <<'NODE'
+          const fs = require('node:fs');
+          const release = require('./deploy/single/server-release.json');
+          const brand = fs.readFileSync('desktop/crates/vitrine-app/src/brand.rs','utf8');
+          const desktop = brand.match(/pub const VERSION: &str = "(\d+\.\d+\.\d+)"/)?.[1];
+          if (!desktop) throw Error('Missing desktop version');
+          // Bumping brand.rs resumes the full Windows build automatically.
+          const reuse = desktop === release.desktop;
+          const version = reuse ? release.version : desktop;
+          if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid release version');
+          if (reuse && (!/^sha256:[a-f0-9]{64}$/.test(release.sourceDigest) ||
+              !/^[a-f0-9]{64}$/.test(release.installerSha256))) throw Error('Invalid installer pin');
+          console.log('version='+version+'\ndesktop='+desktop);
+          if (reuse) console.log('source='+release.sourceDigest+'\nsha='+release.installerSha256);
+          NODE
+
+  windows:
+    needs: release
+    if: needs.release.outputs.source == ''
     runs-on: windows-2025
     timeout-minutes: 100
     outputs:
@@ -75,19 +107,36 @@ jobs:
           retention-days: 14
 
   image:
-    needs: windows
+    needs: [release, windows]
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      (needs.windows.result == 'success' ||
+       (needs.windows.result == 'skipped' && needs.release.outputs.source != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      VERSION: ${{ needs.windows.outputs.version }}
-      SHA256: ${{ needs.windows.outputs.sha256 }}
-      IMAGE: frayscc/classwidget:${{ needs.windows.outputs.version }}
+      VERSION: ${{ needs.release.outputs.desktop }}
+      SHA256: ${{ needs.windows.outputs.sha256 || needs.release.outputs.sha }}
+      IMAGE: frayscc/classwidget:${{ needs.release.outputs.version }}
+      RELEASE: ${{ needs.release.outputs.version }}
       STABLE: frayscc/classwidget:stable
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Reuse verified Windows installer for server-only updates
+        if: needs.release.outputs.source != ''
+        env:
+          SOURCE: ${{ needs.release.outputs.source }}
+        run: |
+          set -euo pipefail
+          mkdir -p release/windows-x64
+          id=$(docker create --network none "frayscc/classwidget@$SOURCE")
+          trap 'docker rm "$id" >/dev/null' EXIT
+          docker cp "$id:/app/releases/windows-x64/manifest.json" release/windows-x64/
+          docker cp "$id:/app/releases/windows-x64/ClassWidget-$VERSION-Setup.exe" release/windows-x64/
+      - if: needs.windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ClassWidget-${{ needs.windows.outputs.version }}-windows-x64
           path: release/windows-x64
@@ -97,7 +146,7 @@ jobs:
           echo "$SHA256  release/windows-x64/ClassWidget-$VERSION-Setup.exe" | sha256sum -c -
           docker buildx build --load --provenance=false --platform linux/amd64 \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.version=$RELEASE" \
             -f deploy/single/Dockerfile -t "$IMAGE" .
       - name: Test isolated SQLite, Studio and a real installer download
         run: |
@@ -126,7 +175,7 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u frayscc --password-stdin
           unset DOCKERHUB_TOKEN
           trap 'docker logout >/dev/null' EXIT
-          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/frayscc/classwidget/tags/$VERSION/")
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/frayscc/classwidget/tags/$RELEASE/")
           test "$status" = 404 || { echo "Tag already exists or cannot be checked ($status)"; exit 1; }
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           docker push "$IMAGE"

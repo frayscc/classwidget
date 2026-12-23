@@ -82,7 +82,8 @@ export function DutyActionModal({
   const forGroup =
     action.kind === 'nominate' || (action.kind === 'history' && recordType === 'confirm');
   const available = forGroup
-    ? roster.filter((row) => day?.members.some((person) => person.studentId === row.studentId))
+    ? roster.filter((row) => (!day?.penalty || day.penalty.leaderId === row.studentId) &&
+        day?.members.some((person) => person.studentId === row.studentId))
     : roster;
   const filtered = available.filter(
     (row) =>
@@ -155,8 +156,10 @@ export function DutyActionModal({
   });
   const needsStudent =
     action.kind === 'nominate' || action.kind === 'skip' || action.kind === 'history';
+  const changedToPenalty = day?.penalty && (action.kind === 'override' || action.kind === 'nominate');
   const allowed =
     !!day &&
+    !changedToPenalty &&
     (!history || !!reason.trim()) &&
     (!needsStudent || available.some((row) => row.studentId === studentId));
   const title = {
@@ -240,6 +243,8 @@ export function DutyActionModal({
         {dateLabel(date, true)}
         {day?.group ? ' · ' + day.group.name : ''}
       </p>
+      {changedToPenalty && <p className="inline-note">今日已变更为罚值，请关闭窗口，前往「管理罚值」核对。</p>}
+      {day?.penalty && forGroup && <p className="note">罚值由原组长带队，只记录履职，不累计组长次数。</p>}
       {history && context.isError && (
         <p className="error" role="alert">
           {errorText(context.error)}

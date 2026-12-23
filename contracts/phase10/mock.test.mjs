@@ -337,6 +337,198 @@ const putCalendar = async (call,teacher,change) => {
   return call("PUT",path,200,op(calendar),teacher);
 };
 
+const THURSDAY="2026-12-17";
+const FRIDAY="2026-12-18";
+const dutyPath=CLASS+"/duty/actions";
+const penaltyTarget=(groupId,leaderId,sourceDate=DAY)=>({kind:"group",groupId,penalty:{sourceDate,leaderId}});
+const changeDay=async(call,teacher,date,target,expected=200)=>call("POST",dutyPath,expected,
+  op({type:"override",date,guard:(await firstDay(call,teacher,date)).guard,target}),teacher);
+
+test("penalty: a confirmed substitute leads again after restart, without a second credit or losing the original captain's next turn",async t=>{
+  const f=await mock(t);
+  const teacher=await f.login("homeroom");
+  const {identity}=await f.pair(teacher);
+  const plan=structuredClone(seed.plans.weekly);
+  plan.groups[2].leadership={policy:"rotate"};
+  await published(f,teacher,CLASS,plan);
+  const source=await firstDay(f.call,teacher);
+  const leaderId=source.members[1].studentId;
+  assert.notEqual(leaderId,source.plannedStudentId);
+  await f.call("POST",dutyPath,200,op({date:DAY,type:"nominate",guard:source.guard,
+    groupId:"g3",actualStudentId:leaderId}),teacher);
+  await f.call("POST",dutyPath,200,op({date:DAY,type:"confirm",guard:(await firstDay(f.call,teacher)).guard,
+    groupId:"g3",actualStudentId:leaderId}),teacher);
+  const target=penaltyTarget("g3",leaderId);
+  await changeDay(f.call,teacher,THURSDAY,penaltyTarget("g3",source.plannedStudentId),422);
+  await changeDay(f.call,teacher,THURSDAY,target);
+  const g=await f.restart();
+  const owner=await g.login("homeroom");
+  const day=date=>firstDay(g.call,owner,date);
+  const state=async()=>(await g.call("GET",CLASS+"/duty/plan",200,undefined,owner)).json;
+  const scheduled=await day(THURSDAY);
+  assert.deepEqual((await state()).penalties,[{date:THURSDAY,group:scheduled.group,penalty:target.penalty}]);
+  assert.equal(scheduled.actualStudentId,leaderId);
+  assert.equal((await day(FRIDAY)).group.groupId,"g5");
+  assert.deepEqual((await state()).counts,[{studentId:leaderId,count:1}]);
+  g.advance(86400_000+8*3600_000);
+  const confirmed=await day(THURSDAY);
+  assert(confirmed.serviceConfirmed && confirmed.service.automatic);
+  assert.deepEqual(confirmed.penalty,target.penalty);
+  assert.deepEqual(confirmed.service.penalty,target.penalty);
+  assert.equal(confirmed.service.actual.studentId,leaderId);
+  const display=(await g.call("GET","/device/display?dutyLeaders=1",200,undefined,identity)).json;
+  const context=(await g.call("GET","/device/context",200,undefined,identity)).json;
+  assert.equal(display.days[0].groupId,"g3");
+  assert.equal(display.days[0].actualStudentId,leaderId);
+  assert.equal(display.days[0].members.find(m=>m.studentId===leaderId).leaderCount,1);
+  assert.equal(context.day.actualStudentId,leaderId);
+  assert.doesNotMatch(JSON.stringify([display,context]),/"penalty"|"sourceDate"|罚值/);
+  assert.deepEqual((await state()).counts,[{studentId:leaderId,count:1}]);
+  const events=(await g.call("GET",CLASS+"/duty/records?termId=term-a&type=confirm",200,undefined,owner)).json.items;
+  assert.equal(events.length,2);
+  assert.deepEqual(events[0].fact.penalty,target.penalty);
+  const summary=(await g.call("GET",CLASS+"/duty/summary?termId=term-a",200,undefined,owner)).json;
+  const row=summary.groups.find(r=>r.group?.groupId==="g3");
+  assert.equal(row.scheduledDays,2);
+  assert.equal(row.services,1);
+  g.advance(86400_000);
+  assert((await day(THURSDAY)).sealed);
+  assert.deepEqual((await state()).penalties ?? [],[]);
+  assert.equal((await day("2026-12-23")).actualStudentId,source.plannedStudentId);
+});
+
+test("penalty: manual service and historical reversal/replacement preserve the original leader and credit",async t=>{
+  const f=await mock(t);
+  const {call,login,pair,advance}=f;
+  const teacher=await login("homeroom");
+  const {identity}=await pair(teacher);
+  await published(f,teacher);
+  advance(86400_000);
+  const source=await firstDay(call,teacher);
+  const studentId=source.service.actual.studentId;
+  const target=penaltyTarget("g3",studentId);
+  await changeDay(call,teacher,THURSDAY,target);
+  const day=()=>firstDay(call,teacher,THURSDAY);
+  const current=await day();
+  const other=source.members[1].studentId;
+  const fields={date:THURSDAY,guard:current.guard,groupId:"g3",actualStudentId:other};
+  await call("POST","/device/duty/actions",422,op({...fields,type:"nominate"}),identity);
+  await call("POST",dutyPath,422,op({...fields,type:"nominate"}),teacher);
+  await call("POST",dutyPath,422,op({...fields,type:"confirm"}),teacher);
+  const confirmation=op({...fields,type:"confirm",actualStudentId:studentId});
+  const {json:done}=await call("POST",dutyPath,200,confirmation,teacher);
+  assert.deepEqual((await call("POST",dutyPath,200,confirmation,teacher)).json,done);
+  await changeDay(call,teacher,THURSDAY,{kind:"clear"},422);
+  assert.deepEqual((await day()).service.penalty,target.penalty);
+  advance(86400_000);
+  const corrections=CLASS+"/duty/corrections";
+  await call("POST",corrections,200,op({type:"undoService",date:THURSDAY,guard:(await day()).guard,
+    eventId:done.eventId,reason:"核查罚值履职"}),teacher);
+  assert.equal((await day()).service,null);
+  const edit=op({...fields,type:"confirm",actualStudentId:studentId,guard:(await day()).guard,
+    replacesEventId:done.eventId,reason:"复核原罚值记录"});
+  const {json:review}=await call("POST",corrections,409,edit,teacher);
+  assert.equal(review.code,"LEAVE_UNKNOWN");
+  await call("POST",corrections,200,{...edit,operationId:"penalty-reviewed",challengeId:review.challengeId},teacher);
+  assert.deepEqual((await day()).service.penalty,target.penalty);
+  const state=(await call("GET",CLASS+"/duty/plan",200,undefined,teacher)).json;
+  assert.deepEqual(state.counts,[{studentId,count:1}]);
+});
+
+test("penalty: reject invalid sources, viewers, obsolete guards and non-school days; cancellation restores the exact rotation",async t=>{
+  const f=await mock(t);
+  const {call,login}=f;
+  const teacher=await login("homeroom");
+  const viewer=await login("crossClass");
+  await published(f,teacher,CLASS,seed.plans.continuous);
+  const day=date=>firstDay(call,teacher,date);
+  const source=await day(DAY);
+  const before=await day(THURSDAY);
+  const next=await day(FRIDAY);
+  const penalty=penaltyTarget(source.group.groupId,source.actualStudentId);
+  const body=op({type:"override",date:THURSDAY,guard:before.guard,target:penalty});
+  await call("POST",dutyPath,403,body,viewer);
+  await changeDay(call,teacher,THURSDAY,{...penalty,groupId:before.group.groupId},422);
+  await changeDay(call,teacher,DAY,penalty,422);
+  await changeDay(call,teacher,FRIDAY,penaltyTarget(before.group.groupId,before.actualStudentId,THURSDAY),422);
+  await changeDay(call,teacher,"2026-12-19",penalty,422);
+  await call("POST",dutyPath,200,body,teacher);
+  const changed=await day(THURSDAY);
+  assert.deepEqual(changed.penalty,penalty.penalty);
+  assert.deepEqual(changed.group,source.group);
+  assert.deepEqual((await day(FRIDAY)).group,next.group);
+  await call("POST",dutyPath,409,op({type:"override",date:THURSDAY,guard:before.guard,target:{kind:"clear"}}),teacher);
+  await changeDay(call,teacher,THURSDAY,{kind:"clear"});
+  const restored=await day(THURSDAY);
+  assert.equal(restored.penalty,undefined);
+  assert.deepEqual(restored.group,before.group);
+  assert.equal(restored.actualStudentId,before.actualStudentId);
+  await changeDay(call,teacher,THURSDAY,penalty);
+  await putCalendar(call,teacher,terms=>terms[0].exceptions.push({date:THURSDAY,type:"cancel"}));
+  assert.equal((await day(THURSDAY)).state,"rest");
+  assert.equal((await day(THURSDAY)).penalty,undefined);
+  assert.deepEqual((await day(FRIDAY)).group,before.group);
+});
+
+test("penalty: moving the leader out requires review in preview and publish, and an already served day is protected",async t=>{
+  const f=await mock(t);
+  const {call,login,advance}=f;
+  const teacher=await login("homeroom");
+  const {result}=await published(f,teacher);
+  advance(86400_000);
+  const previous=await firstDay(call,teacher);
+  const today=await firstDay(call,teacher,THURSDAY);
+  const target=penaltyTarget("g3",previous.service.actual.studentId);
+  await call("POST",dutyPath,200,op({date:THURSDAY,type:"confirm",guard:today.guard,
+    groupId:today.group.groupId,actualStudentId:today.actualStudentId}),teacher);
+  await changeDay(call,teacher,THURSDAY,target,422);
+  await changeDay(call,teacher,FRIDAY,target);
+  const {rosterRevision,calendarRevision,planRevision}=result.revisions;
+  const guard={rosterRevision,calendarRevision,planRevision};
+  const plan=structuredClone(seed.plans.weekly);
+  const group=plan.groups[2];
+  const leader=group.members.shift();
+  assert.equal(leader.studentId,target.penalty.leaderId);
+  group.leadership.captainId=group.members[0].studentId;
+  plan.groups[0].members.push(leader);
+  const {json:preview}=await call("POST",CLASS+"/duty/preview",200,{from:FRIDAY,guard,plan},teacher);
+  assert(preview.issues.some(i=>i.code==="OVERRIDE_REMOVED" && i.path==="overrides/"+FRIDAY));
+  assert.equal(preview.days[0].group.groupId,"g5");
+  const proposal={effectiveFrom:FRIDAY,guard,plan};
+  await call("PUT",CLASS+"/duty/plan",422,op(proposal),teacher);
+  assert.deepEqual((await firstDay(call,teacher,FRIDAY)).penalty,target.penalty);
+  await call("PUT",CLASS+"/duty/plan",200,op({...proposal,
+    acknowledgedRemovedOverrides:[{date:FRIDAY,groupId:"g3"}]}),teacher);
+  const day=await firstDay(call,teacher,FRIDAY);
+  assert.equal(day.penalty,undefined);
+  assert.equal(day.group.groupId,"g5");
+  await changeDay(call,teacher,FRIDAY,target,422);
+});
+
+test("penalty: least-count ties and manual balance adjustments ignore the extra service",async t=>{
+  const f=await mock(t);
+  const teacher=await f.login("homeroom");
+  const plan=structuredClone(seed.plans.weekly);
+  plan.groups[2].leadership={policy:"least"};
+  await published(f,teacher,CLASS,plan);
+  const source=await firstDay(f.call,teacher);
+  const leaderId=source.actualStudentId;
+  const status=async()=>(await f.call("GET",CLASS+"/duty/plan",200,undefined,teacher)).json;
+  const setCounts=async (date,entries)=>published(f,teacher,CLASS,plan,{effectiveFrom:date,
+    counterAdjustment:{type:"set",counterRevision:(await status()).revisions.counterRevision,entries}});
+  // At the first cutoff all members will be tied at one again.
+  await setCounts(DAY,source.members.filter(m=>m.studentId!==leaderId)
+    .map(({studentId})=>({studentId,previous:0,next:1})));
+  await changeDay(f.call,teacher,THURSDAY,penaltyTarget("g3",leaderId));
+  f.advance(2*86400_000);
+  assert.deepEqual((await firstDay(f.call,teacher,THURSDAY)).service.penalty,{sourceDate:DAY,leaderId});
+  const next=()=>firstDay(f.call,teacher,"2026-12-23");
+  assert.equal((await next()).actualStudentId,leaderId);
+  await setCounts(FRIDAY,[{studentId:leaderId,previous:1,next:2}]);
+  assert.equal((await status()).counts.find(row=>row.studentId===leaderId).count,2);
+  assert.notEqual((await next()).actualStudentId,leaderId);
+});
+
 test("A1 regression: earlier service cannot confirm the replacement group",async t=>{
   const f=await mock(t);
   const {call,login,pair}=f;

@@ -408,7 +408,7 @@ export function Rules({
             <time dateTime={day.date}>{dateLabel(day.date)}</time>
             <b>{day.group?.name ?? stateText[day.state]}</b>
             <small>
-              {calendarNote(terms, day.date) ||
+              {day.penalty ? '罚值 · 不计次' : calendarNote(terms, day.date) ||
                 (day.source === 'override'
                   ? '临时安排'
                   : day.plannedStudentId
